@@ -1,0 +1,27 @@
+{
+  "paradigm_id": "paradigm:patch_guided_incomplete_fix",
+  "name": "Patch-Guided Security Invariant & Incomplete-Fix Discovery",
+  "domain": "Advanced Research Methods",
+  "description": "Analyzing security patches reveals the exact security invariant a codebase violated; sibling endpoints, alternate input parsers, or other frameworks often share the same unpatched invariant violation.",
+  "research_motivation": "Turning individual CVE fixes into generalizable invariants enables discovering variant bugs and incomplete fixes rather than only checking known vulnerable versions.",
+  "architecture_context": "Open-source frameworks, libraries, and multi-endpoint web services.",
+  "threat_model": "Researcher generalizes a patched boundary check to sibling handlers or downstream consumers lacking the same invariant.",
+  "security_invariant": "A security fix must enforce the invariant across every equivalent entry point and encoding path, not only the single PoC path.",
+  "root_cause": "Point-fix patches addressing symptom/PoC rather than root invariant.",
+  "discovery_signals": [
+    "Narrow regex/string patch in commit diff",
+    "Fix applied to one controller/method while sibling route untouched",
+    "No regression test covering edge encodings"
+  ],
+  "research_method": "Extract diff -> identify violated invariant -> query AST/Semgrep or ASM for sibling sinks violating the same invariant.",
+  "validation_method": "Controlled variant reproduction on isolated local build or authorized target.",
+  "related_frameworks": [
+    "Cross-framework / OSS ecosystems"
+  ],
+  "known_limitations": "Requires full call-chain context; diff-only inspection can cause false assumptions.",
+  "evidence": [
+    "Patch-guided fuzzing & variant analysis literature (IEEE S&P / USENIX Security / CCS)"
+  ],
+  "trust_status": "Research-backed",
+  "confidence": 0.89
+}

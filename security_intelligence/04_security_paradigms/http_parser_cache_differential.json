@@ -1,0 +1,33 @@
+{
+  "paradigm_id": "paradigm:http_parser_cache_differential",
+  "name": "Multi-Layer HTTP Parser & Cache Key Differential",
+  "domain": "Modern Web Architecture",
+  "description": "Discrepancies in URL normalization, HTTP/2-to-HTTP/1.1 downgrade, header framing, or cache-key construction between CDN/reverse proxy and origin server break authentication or poison shared caches.",
+  "research_motivation": "Single-tier static analysis cannot observe emergent bugs caused by multi-hop proxy/origin parser disagreement.",
+  "architecture_context": "CDN / Reverse Proxy / API Gateway fronting origin web servers.",
+  "threat_model": "Unauthenticated attacker crafts ambiguous request framing or path encoding accepted differently by edge and origin.",
+  "security_invariant": "Edge access-control/cache key and origin router must interpret request boundaries, canonical paths, and host/authority identically.",
+  "root_cause": "RFC ambiguity and mismatched normalization passes across heterogeneous proxy/origin implementations.",
+  "discovery_signals": [
+    "Multi-hop Via/X-Cache headers",
+    "HTTP/2 ALPN with HTTP/1.1 backend",
+    "Different behavior on %2f / ; / X-Original-URL / duplicate headers"
+  ],
+  "research_method": "Differential testing across proxy-origin pairs using raw HTTP/2 frame probes and unkeyed header/path perturbation.",
+  "validation_method": "Isolated cache-buster probe demonstrating origin discrepancy or poisoned cache entry without impacting real users.",
+  "related_frameworks": [
+    "Nginx",
+    "CloudFront",
+    "Cloudflare",
+    "Varnish",
+    "Envoy",
+    "HAProxy"
+  ],
+  "known_limitations": "Requires careful cache-buster isolation on authorized targets to prevent harming real users.",
+  "evidence": [
+    "PortSwigger HTTP/2 Desync & Web Cache Deception research",
+    "Workspace Mystery-02/04 & SM-01 lab records"
+  ],
+  "trust_status": "Established",
+  "confidence": 0.9
+}

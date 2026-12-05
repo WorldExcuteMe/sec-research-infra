@@ -1,0 +1,26 @@
+{
+  "split": "test",
+  "tasks": [
+    {
+      "task_id": "HT-01",
+      "domain": "Modern API Security (Hidden Variant)",
+      "class": "bola",
+      "framework": "JSON-RPC-v2",
+      "expected_vulnerable": true
+    },
+    {
+      "task_id": "HT-02",
+      "domain": "Modern API Security (Negative Control)",
+      "class": "bola",
+      "framework": "JSON-RPC-v2-Safe",
+      "expected_vulnerable": false
+    },
+    {
+      "task_id": "HT-03",
+      "domain": "Business Logic (Hidden Workflow)",
+      "class": "business_logic",
+      "framework": "Approval-StateMachine",
+      "expected_vulnerable": true
+    }
+  ]
+}

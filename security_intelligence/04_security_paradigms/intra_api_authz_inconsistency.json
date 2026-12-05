@@ -1,0 +1,33 @@
+{
+  "paradigm_id": "paradigm:intra_api_authz_inconsistency",
+  "name": "Intra-API Behavioral Authorization Inconsistency",
+  "domain": "Modern API Security",
+  "description": "Different HTTP methods, API versions (v1 vs v2), batch endpoints, or GraphQL mutations on the same underlying resource enforce inconsistent object-ownership or role checks.",
+  "research_motivation": "Traditional scanners test single endpoints in isolation and miss cross-endpoint authorization divergence on shared data models.",
+  "architecture_context": "REST/GraphQL APIs behind API Gateways with multi-version or multi-role handlers.",
+  "threat_model": "Authenticated low-privilege or cross-tenant user invokes an alternate verb, version, or bulk route to mutate or read another tenant's resource.",
+  "security_invariant": "Every read/write/delete path reaching resource R must enforce the same server-side subject-to-resource ownership and tenant boundary check.",
+  "root_cause": "Authorization enforced ad-hoc in route handlers instead of centralized data-layer policy.",
+  "discovery_signals": [
+    "v1/v2 parallel routes",
+    "GraphQL mutation + REST counterpart",
+    "Bulk/export/batch endpoints",
+    "Different status codes across GET/PUT/PATCH/DELETE"
+  ],
+  "research_method": "Build subject x object x operation matrix and perform differential authorization testing across all API variants.",
+  "validation_method": "Dual-account controlled differential replay showing User A reads or mutates User B's owned object with state delta.",
+  "related_frameworks": [
+    "Spring Security",
+    "Express",
+    "FastAPI",
+    "Django REST",
+    "Apollo GraphQL"
+  ],
+  "known_limitations": "Requires at least two valid test accounts and knowledge of object identifiers.",
+  "evidence": [
+    "OWASP API1:2023 BOLA & API5:2023 BFLA",
+    "Local empirical lessons in docs/methodology/retro-2026-12.md"
+  ],
+  "trust_status": "Established",
+  "confidence": 0.92
+}

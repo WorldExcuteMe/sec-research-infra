@@ -1,0 +1,32 @@
+{
+  "paradigm_id": "paradigm:agent_mcp_trust_boundary",
+  "name": "AI Agent Context-to-Tool Trust Boundary Violation (MCP & Indirect Prompt Injection)",
+  "domain": "AI Application Security",
+  "description": "Untrusted external content (documents, web pages, repo files, tool outputs) injected into an LLM Agent's context hijacks tool invocation when authorization relies on prompt instructions instead of programmatic gates.",
+  "research_motivation": "Modern AI applications blur data and instructions; traditional web WAFs do not inspect semantic tool-call intent or delegated MCP permissions.",
+  "architecture_context": "LLM Agents connected to MCP servers, RAG stores, browsers, or shell/file tools.",
+  "threat_model": "Attacker embeds adversarial instructions in data fetched by the agent to trigger unauthorized tool calls or exfiltrate secrets.",
+  "security_invariant": "Untrusted data must be isolated from control instructions, and all privileged tool calls must pass programmatic policy/scope enforcement independent of the LLM.",
+  "root_cause": "Lack of data/instruction separation and over-privileged default tool scopes.",
+  "discovery_signals": [
+    "Agent ingests external URLs/PDFs/issues",
+    "MCP tools with write/network/shell side effects",
+    "No programmatic scope/approval gateway"
+  ],
+  "research_method": "Trace untrusted data ingress to tool invocation sinks; test with benign canary instructions in local sandbox.",
+  "validation_method": "Reproducible local sandbox trace showing unauthorized tool invocation attempt blocked or triggered.",
+  "related_frameworks": [
+    "MCP",
+    "LangGraph",
+    "AutoGen",
+    "DeepSeek Harness",
+    "OpenAI Agents"
+  ],
+  "known_limitations": "Model behavior is probabilistic; defenses must be deterministic at the tool gateway.",
+  "evidence": [
+    "OWASP Top 10 for LLM Applications 2025",
+    "Indirect Prompt Injection literature (Greshake et al.)"
+  ],
+  "trust_status": "Research-backed",
+  "confidence": 0.87
+}

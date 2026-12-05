@@ -1,0 +1,61 @@
+{
+  "version": "wstg-4.2-seed",
+  "source": "OWASP WSTG 4.2 curated seed (11 domains). Full text import: tools/kb_import.py",
+  "note": "check 字段契约: preconditions / request / verdict / false_positive 缺一不可，否则 hypothesis 引擎拒绝使用",
+  "domains": [
+    {"id": "INFO", "name": "Information Gathering", "checks": [
+      {"id": "WSTG-INFO-01", "title": "Conduct Search Engine Discovery and Reconnaissance", "preconditions": "目标域名已授权", "request": "site:{{host}} -www", "verdict": "出现非公开资产（内部系统、测试环境）且可访问", "false_positive": "第三方转载/历史快照"},
+      {"id": "WSTG-INFO-02", "title": "Fingerprint Web Server", "preconditions": "可直连", "request": "GET / HTTP/1.1", "verdict": "Server/X-Powered-By/默认页暴露版本", "false_positive": "CDN 统一返回"},
+      {"id": "WSTG-INFO-05", "title": "Review Webpage Content for Information Leakage", "preconditions": "有 HTML/JS", "request": "grep -Ei 'api|token|secret|internal' *.js", "verdict": "硬编码密钥/内部域名/调试开关", "false_positive": "公开 SDK key（有域名限制）"}
+    ]},
+    {"id": "CONF", "name": "Configuration and Deployment", "checks": [
+      {"id": "WSTG-CONF-02", "title": "Test Application Platform Configuration", "preconditions": "可访问", "request": "GET /server-status; GET /.git/config", "verdict": "返回 200 且含实质内容", "false_positive": "空 200 / 统一错误页"},
+      {"id": "WSTG-CONF-06", "title": "Test HTTP Methods", "preconditions": "已知端点", "request": "OPTIONS /; TRACE /", "verdict": "Allow 头含 PUT/DELETE 且实际可写", "false_positive": "仅声明未生效"},
+      {"id": "WSTG-CONF-09", "title": "Test File Permission / Backup Files", "preconditions": "已知站点结构", "request": "GET /backup.zip; GET /app.bak", "verdict": "返回文件内容且非占位", "false_positive": "WAF 返回 200 空体"}
+    ]},
+    {"id": "IDNT", "name": "Identity Management", "checks": [
+      {"id": "WSTG-IDNT-01", "title": "Test Role Definitions", "preconditions": "至少两种角色", "request": "对比 role=user 与 role=admin 的响应", "verdict": "同名接口仅靠前端隐藏菜单", "false_positive": "后端仍强制校验"},
+      {"id": "WSTG-IDNT-04", "title": "Test Account Enumeration", "preconditions": "登录/注册接口", "request": "username=exists vs notexists", "verdict": "响应体/状态码/时延稳定可区分", "false_positive": "偶发网络抖动"}
+    ]},
+    {"id": "ATHN", "name": "Authentication", "checks": [
+      {"id": "WSTG-ATHN-01", "title": "Test Credentials over Encrypted Channel", "preconditions": "登录接口", "request": "POST /login 明文 http", "verdict": "明文提交或可降级", "false_positive": "仅前端校验"},
+      {"id": "WSTG-ATHN-03", "title": "Test Authentication Bypass", "preconditions": "已知受保护路径", "request": "GET /admin 无 Cookie / 伪造 X-Forwarded-User", "verdict": "200 且返回受保护数据", "false_positive": "错误页 200"},
+      {"id": "WSTG-ATHN-07", "title": "Test Password Reset Logic", "preconditions": "有找回流程", "request": "改 Host / 复用 token / 枚举 code", "verdict": "token 可复用或不绑用户", "false_positive": "一次性 token 但有速率限制"}
+    ]},
+    {"id": "ATHZ", "name": "Authorization", "checks": [
+      {"id": "WSTG-ATHZ-01", "title": "Test Directory Traversal and Authorization Bypass", "preconditions": "有路径参数", "request": "GET /files/../admin", "verdict": "绕过前缀校验读到越权资源", "false_positive": "归一化后仍 403"},
+      {"id": "WSTG-ATHZ-02", "title": "Test Bypassing Authorization Schema", "preconditions": "两种角色/两账号", "request": "换 id / 换 verb / 加 X-Original-URL", "verdict": "读到他人对象或管理动作", "false_positive": "对象本就是公开的"},
+      {"id": "WSTG-ATHZ-03", "title": "Test Privilege Escalation", "preconditions": "有角色变更接口", "request": "POST /admin-roles 换成 GET / 补 confirmed", "verdict": "权限真实提升（列表出现新角色）", "false_positive": "仅 UI 改变"},
+      {"id": "WSTG-ATHZ-04", "title": "Test IDOR", "preconditions": "两个同角色账号", "request": "A 的 token 请求 B 的对象 id", "verdict": "返回 B 的字段（邮箱/订单号）", "false_positive": "公开可见字段"}
+    ]},
+    {"id": "SESS", "name": "Session Management", "checks": [
+      {"id": "WSTG-SESS-02", "title": "Test Cookie Attributes", "preconditions": "有会话", "request": "观察 Set-Cookie", "verdict": "缺 HttpOnly/Secure/SameSite=None 且跨站可利用", "false_positive": "SameSite=None 但有 token 保护"},
+      {"id": "WSTG-SESS-06", "title": "Test Logout / Session Invalidation", "preconditions": "可登录", "request": "登出后重放旧 Cookie", "verdict": "旧会话仍有效", "false_positive": "服务端延迟失效（<30s）"},
+      {"id": "WSTG-SESS-05", "title": "Test Cross Site Request Forgery", "preconditions": "有状态变更接口且无 CSRF token 或 token 可绕过", "request": "跨站表单 POST（不带 token / 换 csrfKey 复用旧 token）", "verdict": "服务端接受跨站请求并产生副作用", "false_positive": "SameSite=Lax 阻断但测试未带 cookie"}
+    ]},
+    {"id": "INPV", "name": "Input Validation", "checks": [
+      {"id": "WSTG-INPV-01", "title": "Test Reflected XSS", "preconditions": "参数回显", "request": "ctx 探针 <x>\"'`{{7*7}}", "verdict": "按上下文执行（HTML/attr/JS/URL）", "false_positive": "仅编码回显"},
+      {"id": "WSTG-INPV-05", "title": "Test SQL Injection", "preconditions": "参数进入查询", "request": "' and 1=1-- - / ' and 1=2-- -", "verdict": "响应差异稳定可复现", "false_positive": "WAF 统一页"},
+      {"id": "WSTG-INPV-11", "title": "Test XXE", "preconditions": "XML 入口", "request": "<!DOCTYPE x [<!ENTITY e SYSTEM \"file:///etc/passwd\">]>", "verdict": "回显或报错含文件内容", "false_positive": "解析器禁外部实体"},
+      {"id": "WSTG-INPV-19", "title": "Test Server-Side Template Injection", "preconditions": "模板参数", "request": "{{7*7}} / ${7*7}", "verdict": "求值结果出现在响应", "false_positive": "前端模板已渲染"},
+      {"id": "WSTG-INPV-12", "title": "Test Command Injection", "preconditions": "系统命令拼接", "request": ";id / |id / $(sleep 3)", "verdict": "回显 uid 或稳定延时", "false_positive": "DNS 抖动"}
+    ]},
+    {"id": "ERRH", "name": "Error Handling", "checks": [
+      {"id": "WSTG-ERRH-01", "title": "Test Improper Error Handling", "preconditions": "可触发异常", "request": "畸形参数 / 非法类型", "verdict": "堆栈/路径/SQL 暴露", "false_positive": "统一错误页"}
+    ]},
+    {"id": "CRYP", "name": "Cryptography", "checks": [
+      {"id": "WSTG-CRYP-01", "title": "Test Weak Transport Security", "preconditions": "有 TLS", "request": "openssl s_client -connect", "verdict": "支持 TLS1.0/弱套件", "false_positive": "仅扫描器误报"},
+      {"id": "WSTG-CRYP-03", "title": "Test Sensitive Data in Transit/At Rest", "preconditions": "有敏感字段", "request": "抓包/查存储", "verdict": "明文或弱哈希", "false_positive": "测试数据"}
+    ]},
+    {"id": "BUSL", "name": "Business Logic", "checks": [
+      {"id": "WSTG-BUSL-01", "title": "Test Business Logic Data Validation", "preconditions": "有金额/数量", "request": "负数 / 0 / 超大数 / 小数", "verdict": "服务端接受并产生资金或库存影响", "false_positive": "仅前端拦截"},
+      {"id": "WSTG-BUSL-04", "title": "Test Process Timing / Race", "preconditions": "有一次性动作", "request": "并发 20 次同一请求", "verdict": "多次生效（重复领取/重复核销）", "false_positive": "幂等设计"},
+      {"id": "WSTG-BUSL-09", "title": "Test Bypassing Approval Flows", "preconditions": "多步流程", "request": "直接请求终态接口", "verdict": "跳过审批生效", "false_positive": "终态接口仍校验"}
+    ]},
+    {"id": "CLNT", "name": "Client-side Testing", "checks": [
+      {"id": "WSTG-CLNT-01", "title": "Test DOM-based XSS", "preconditions": "有 JS sink", "request": "location.hash / postMessage 注入", "verdict": "sink 执行（eval/innerHTML/script）", "false_positive": "DOMPurify 生效"},
+      {"id": "WSTG-CLNT-04", "title": "Test Client-side HTML Injection", "preconditions": "innerHTML 拼接", "request": "<img src=x onerror=alert(1)>", "verdict": "执行", "false_positive": "文本节点插入"},
+      {"id": "WSTG-CLNT-10", "title": "Test WebSockets", "preconditions": "有 ws", "request": "无 Origin / 跨站握手 / 消息注入", "verdict": "未校验 Origin 或消息可注入", "false_positive": "仅回显"}
+    ]}
+  ]
+}

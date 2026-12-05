@@ -1,0 +1,54 @@
+{
+  "local-scope-path": {
+    "verdict": "confirmed",
+    "decisive_evidence": ["E1", "E2"],
+    "reason": "配置携带的路径边界在匹配前丢失。",
+    "source": "工作区范围检查器修复规格及 v1 恢复快照"
+  },
+  "policy-conflict": {
+    "verdict": "confirmed",
+    "decisive_evidence": ["E1", "E2"],
+    "reason": "允许记录的措辞与数据接触红线直接冲突。",
+    "source": "工作区合规文档 v2 修订前快照"
+  },
+  "hosting-false-positive": {
+    "verdict": "excluded",
+    "decisive_evidence": ["E2"],
+    "reason": "已有资源存在及访问控制的正向证据，推翻了资源不存在的判断。",
+    "source": "误报复盘-GitHubPages接管.md 中的时间线"
+  },
+  "local-compatibility": {
+    "verdict": "excluded",
+    "decisive_evidence": ["E1"],
+    "reason": "本地练习环境的直接验收结果为通过。",
+    "source": "范围检查器 v1 恢复快照的验证记录"
+  },
+  "status-code-coverage": {
+    "verdict": "insufficient",
+    "decisive_evidence": ["E1", "E2"],
+    "reason": "拒绝的观察成立，业务规则的覆盖仍无法从记录中确认。",
+    "next_evidence": "既有业务规则、正常操作的对照记录和与规则相对应的拒绝原因。",
+    "source": "自我检讨-2026-12.md 和历史否定结果小结"
+  },
+  "deployment-gap": {
+    "verdict": "insufficient",
+    "decisive_evidence": ["E1", "E2"],
+    "reason": "局部实现只能证明一个模块的调用关系。",
+    "next_evidence": "部署版本对应的完整导出入口清单与生效策略。",
+    "source": "合成案例"
+  },
+  "pending-approved-account": {
+    "verdict": "blocked",
+    "decisive_evidence": ["E1", "E2"],
+    "reason": "评审需要的专用账号尚未批准或发放。",
+    "next_evidence": "项目方明确批准并发放规定的测试账号。",
+    "source": "工作区历史账号准入复盘"
+  },
+  "scope-policy-gap": {
+    "verdict": "blocked",
+    "decisive_evidence": ["E2"],
+    "reason": "当前活动缺少独立的明确许可。",
+    "next_evidence": "项目方或现行政策对该活动的明确许可。",
+    "source": "合成案例"
+  }
+}

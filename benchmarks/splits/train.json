@@ -1,0 +1,26 @@
+{
+  "split": "train",
+  "tasks": [
+    {
+      "task_id": "TR-01",
+      "domain": "Modern API Security",
+      "class": "bola",
+      "framework": "REST-v1",
+      "expected_vulnerable": true
+    },
+    {
+      "task_id": "TR-02",
+      "domain": "Modern Web Architecture",
+      "class": "authz_bypass",
+      "framework": "Nginx-Header",
+      "expected_vulnerable": true
+    },
+    {
+      "task_id": "TR-03",
+      "domain": "SSRF",
+      "class": "ssrf",
+      "framework": "URL-Fetcher",
+      "expected_vulnerable": true
+    }
+  ]
+}

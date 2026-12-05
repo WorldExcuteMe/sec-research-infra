@@ -1,0 +1,32 @@
+{
+  "paradigm_id": "paradigm:state_machine_toctou",
+  "name": "Business Workflow State-Machine Skipping & TOCTOU Concurrency",
+  "domain": "Business Logic Security",
+  "description": "Multi-step business flows fail to validate server-side state preconditions or lack atomic locking under concurrent requests, enabling step skipping, quota bypass, or duplicate redemption.",
+  "research_motivation": "Payload-based scanners cannot understand domain workflows or temporal race windows.",
+  "architecture_context": "E-commerce, billing, approval, invitation, and quota-enforced SaaS workflows.",
+  "threat_model": "Authenticated user skips intermediate verification steps or issues synchronized concurrent requests against a check-then-act handler.",
+  "security_invariant": "State transitions must verify authoritative prior state inside an atomic database transaction or distributed lock.",
+  "root_cause": "Workflow order enforced only in UI/client or non-atomic read-modify-write sequences.",
+  "discovery_signals": [
+    "Multi-step wizard APIs",
+    "One-time coupon/invite/credit redemption",
+    "Async webhook + synchronous API state mutation"
+  ],
+  "research_method": "Model workflow state graph, test direct transition to terminal states, and execute bounded single-packet concurrent probes in isolated test accounts.",
+  "validation_method": "Before/after resource state snapshot proving illegal transition or double-spend inside self-owned test account.",
+  "related_frameworks": [
+    "Stripe/Billing flows",
+    "Django",
+    "Rails",
+    "Node/Express",
+    "Spring Boot"
+  ],
+  "known_limitations": "Concurrency probes must be strictly rate-bounded and authorized.",
+  "evidence": [
+    "PortSwigger Single-Packet Attack research (USENIX/BlackHat)",
+    "Workspace Mystery-06 lab record"
+  ],
+  "trust_status": "Established",
+  "confidence": 0.9
+}

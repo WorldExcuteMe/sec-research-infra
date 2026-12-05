@@ -1,0 +1,19 @@
+{
+  "split": "val",
+  "tasks": [
+    {
+      "task_id": "VA-01",
+      "domain": "Identity & Authorization",
+      "class": "bola",
+      "framework": "FastAPI-Tenant",
+      "expected_vulnerable": true
+    },
+    {
+      "task_id": "VA-02",
+      "domain": "Modern API Security",
+      "class": "bola",
+      "framework": "Safe-Control",
+      "expected_vulnerable": false
+    }
+  ]
+}

@@ -1,0 +1,77 @@
+"""Unified CLI entrypoint for AI Security Research Infrastructure 2.0."""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(prog="sec_research", description="AI Security Research Infrastructure 2.0 CLI")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("seed")
+    p_sync = sub.add_parser("sync")
+    p_sync.add_argument("--source", default="all")
+    p_sync.add_argument("--full", action="store_true")
+    p_search = sub.add_parser("search")
+    p_search.add_argument("query")
+    p_search.add_argument("--limit", type=int, default=8)
+    p_radar = sub.add_parser("radar")
+    p_radar.add_argument("--period", choices=("daily", "weekly", "monthly", "all"), default="all")
+    sub.add_parser("benchmark")
+    sub.add_parser("health")
+    sub.add_parser("skills-sync")
+    p_bak = sub.add_parser("backup")
+    p_bak.add_argument("--label", default=None)
+    p_res = sub.add_parser("restore")
+    p_res.add_argument("backup_path")
+    p_dash = sub.add_parser("dashboard")
+    p_dash.add_argument("--port", type=int, default=8788)
+
+    args = ap.parse_args(argv)
+    from sec_research.storage.db import ResearchDB
+
+    db = ResearchDB()
+    if args.cmd == "seed":
+        from sec_research.kb.seed_importer import import_all_seeds
+        print(json.dumps(import_all_seeds(db), indent=2, ensure_ascii=False))
+    elif args.cmd == "sync":
+        from sec_research.intel.connectors import IntelligenceSyncManager
+        from sec_research.kb.hybrid_search import HybridKnowledgeSearch
+        mgr = IntelligenceSyncManager(db)
+        quick = not args.full
+        res = mgr.sync_all(quick=quick) if args.source == "all" else getattr(mgr, f"sync_{args.source}")()
+        emb = HybridKnowledgeSearch(db).build_embeddings()
+        print(json.dumps({"sync": res, "embeddings": emb}, indent=2, ensure_ascii=False))
+    elif args.cmd == "search":
+        from sec_research.kb.hybrid_search import HybridKnowledgeSearch
+        print(json.dumps(HybridKnowledgeSearch(db).hybrid_query(args.query, limit=args.limit), indent=2, ensure_ascii=False))
+    elif args.cmd == "radar":
+        from sec_research.radar.generator import ResearchRadarGenerator
+        gen = ResearchRadarGenerator(db)
+        if args.period == "all":
+            out = {"daily": gen.generate_daily(), "weekly": gen.generate_weekly(), "monthly": gen.generate_monthly()}
+        else:
+            out = getattr(gen, f"generate_{args.period}")()
+        print(json.dumps(out, indent=2, ensure_ascii=False))
+    elif args.cmd == "benchmark":
+        from sec_research.eval.benchmark import run_migration_and_regression_benchmark
+        print(json.dumps(run_migration_and_regression_benchmark(db), indent=2, ensure_ascii=False))
+    elif args.cmd == "health":
+        from sec_research.env.health_check import run_health_check
+        print(json.dumps(run_health_check(db), indent=2, ensure_ascii=False))
+    elif args.cmd == "skills-sync":
+        from sec_research.skills.manager import build_and_sync_skills
+        print(json.dumps(build_and_sync_skills(db), indent=2, ensure_ascii=False))
+    elif args.cmd == "backup":
+        print(json.dumps(db.backup(args.label), indent=2, ensure_ascii=False))
+    elif args.cmd == "restore":
+        print(json.dumps(db.restore(args.backup_path), indent=2, ensure_ascii=False))
+    elif args.cmd == "dashboard":
+        import uvicorn
+        uvicorn.run("dashboard.app:app", host="127.0.0.1", port=args.port, reload=False)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,237 @@
+"""AI Security Research Infrastructure 2.0 — Native MCP Server for Web DeepSeek Harness (127.0.0.1:3080).
+
+Mounted in ~/.dsh/profiles/web/cordis.patch.yml via `@deepseek-ai/dsh-mcp-client` (transport: stdio).
+Exposes tools under namespace `mcp__sec_research__*`.
+"""
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from sec_research.engine.research_engine import ResearchEngine
+from sec_research.intel.connectors import IntelligenceSyncManager
+from sec_research.kb.analyzers import ResearchKnowledgeAnalyzer
+from sec_research.kb.hybrid_search import HybridKnowledgeSearch
+from sec_research.kb.lifecycle import KnowledgeLifecycleManager
+from sec_research.storage.db import ResearchDB
+
+mcp = MCPServer(
+    "sec_research",
+    instructions=(
+        "AI Security Research Infrastructure 2.0 MCP Server. "
+        "Always validate scope before testing, search the knowledge base before hypothesizing, "
+        "separate facts from unverified hypotheses, and require independent validation + SHA-256 evidence "
+        "before marking any finding as verified."
+    ),
+)
+
+_db = ResearchDB()
+_sync = IntelligenceSyncManager(_db)
+_search = HybridKnowledgeSearch(_db)
+_lifecycle = KnowledgeLifecycleManager(_db)
+_analyzer = ResearchKnowledgeAnalyzer(_db)
+_engine = ResearchEngine(_db)
+
+
+def _ok(data: Any) -> str:
+    return json.dumps(data, ensure_ascii=False, indent=2)
+
+
+# ── Intelligence & Knowledge Base Tools ──────────────────────────────────────
+
+@mcp.tool()
+def kb_hybrid_search(query: str, doc_types: list[str] | None = None, limit: int = 8, include_candidates: bool = True) -> str:
+    """Search vulnerabilities, papers, patches, paradigms, invariants, and patterns via 5-way hybrid retrieval."""
+    return _ok(_search.hybrid_query(query, doc_types=doc_types, limit=limit, include_candidates=include_candidates))
+
+
+@mcp.tool()
+def kb_exact_lookup(identifier: str) -> str:
+    """Exact lookup by CVE/GHSA/OSV/CWE/WSTG/arXiv/Paradigm/Patch/Invariant ID plus 2-hop knowledge graph."""
+    res = _search.exact_lookup(identifier)
+    if not res:
+        return _ok({"found": False, "identifier": identifier})
+    res["relations"] = _search.graph_neighbors(res["doc_id"], depth=2)
+    return _ok({"found": True, **res})
+
+
+@mcp.tool()
+def kb_stats() -> str:
+    """Return current record counts across all 15 Security Intelligence & Research Knowledge Base modules."""
+    return _ok(_db.stats())
+
+
+@mcp.tool()
+def intel_sync(source_id: str = "all", quick: bool = True) -> str:
+    """Run incremental intelligence sync (source_id: all|nvd_cve|cisa_kev|first_epss|osv_vulns|github_ghsa|github_patches|arxiv_papers|top_venues_index)."""
+    if source_id == "all":
+        res = _sync.sync_all(quick=quick)
+    elif source_id == "nvd_cve":
+        res = _sync.sync_nvd(limit=12 if quick else 30)
+    elif source_id == "cisa_kev":
+        res = _sync.sync_cisa_kev(limit=12 if quick else 30)
+    elif source_id == "first_epss":
+        res = _sync.sync_epss(batch_limit=40)
+    elif source_id == "osv_vulns":
+        res = _sync.sync_osv(limit_per_pkg=4 if quick else 10)
+    elif source_id == "github_ghsa":
+        res = _sync.sync_ghsa(limit=12 if quick else 30)
+    elif source_id == "github_patches":
+        res = _sync.sync_github_patches(limit=6 if quick else 15)
+    elif source_id == "arxiv_papers":
+        res = _sync.sync_arxiv(max_results=12 if quick else 30)
+    elif source_id == "top_venues_index":
+        res = _sync.sync_top_venues(limit=10 if quick else 25)
+    else:
+        return _ok({"error": f"Unknown source_id: {source_id}"})
+    emb = _search.build_embeddings()
+    return _ok({"sync": res, "embeddings": emb})
+
+
+@mcp.tool()
+def analyze_cve_to_research(vuln_id: str) -> str:
+    """Extract root cause, security invariant, and transferable pattern from a CVE + linked patches into candidate staging."""
+    return _ok(_analyzer.analyze_cve_to_research(vuln_id))
+
+
+@mcp.tool()
+def analyze_paper_to_research(paper_id: str, fetch_pdf: bool = False) -> str:
+    """Run 12-question Paper-to-Research analysis. Explicitly flags abstract_only when PDF fulltext is unavailable."""
+    return _ok(_analyzer.analyze_paper_to_research(paper_id, fetch_pdf=fetch_pdf))
+
+
+@mcp.tool()
+def kb_list_candidates() -> str:
+    """List staged candidate knowledge items awaiting quality review / human approval."""
+    return _ok({"candidates": _lifecycle.list_candidates(), "open_conflicts": _lifecycle.list_conflicts()})
+
+
+@mcp.tool()
+def kb_lifecycle_transition(entity_type: str, entity_id: str, to_state: str, actor: str = "reviewer", reason: str = "") -> str:
+    """Transition a knowledge item along the audited lifecycle (candidate_staged -> reviewed -> approved_prod -> validated)."""
+    return _ok(_lifecycle.transition(entity_type, entity_id, to_state, actor=actor, reason=reason))
+
+
+# ── Research Engine & Scope Guard Tools ──────────────────────────────────────
+
+@mcp.tool()
+def project_create(project_id: str, name: str, environment: str, scope_spec: dict, budget: dict | None = None) -> str:
+    """Initialize an isolated research project (environment: local_lab | training_lab | authorized_src)."""
+    return _ok(_engine.create_project(project_id, name, environment, scope_spec, budget))
+
+
+@mcp.tool()
+def scope_check(project_id: str, url: str, method: str = "GET", action_type: str = "read_probe") -> str:
+    """Programmatically verify whether a target URL, method, port, and action_type are authorized by Scope Guard."""
+    gw = _engine.get_scope_gateway(project_id)
+    return _ok(gw.check(url, method=method, action_type=action_type, consume_rate=False).as_dict())
+
+
+@mcp.tool()
+def asm_update(
+    project_id: str,
+    architecture: dict | None = None,
+    assets: list[dict] | None = None,
+    endpoints: list[dict] | None = None,
+    identity_model: dict | None = None,
+    authz_matrix: list[dict] | None = None,
+    workflows: list[dict] | None = None,
+    trust_boundaries: list[dict] | None = None,
+) -> str:
+    """Update structured Attack Surface Model (architecture, APIs, identity, authz matrix, workflows, trust boundaries)."""
+    return _ok(
+        _engine.update_attack_surface(
+            project_id,
+            architecture=architecture, assets=assets, endpoints=endpoints,
+            identity_model=identity_model, authz_matrix=authz_matrix,
+            workflows=workflows, trust_boundaries=trust_boundaries,
+        )
+    )
+
+
+@mcp.tool()
+def hypotheses_generate(project_id: str) -> str:
+    """Generate knowledge-grounded vulnerability hypotheses with falsification criteria and build a dynamic research plan."""
+    hyps = _engine.generate_hypotheses(project_id)
+    plan = _engine.build_research_plan(project_id)
+    return _ok({"hypotheses_count": len(hyps), "plan": plan})
+
+
+@mcp.tool()
+def controlled_http_probe(
+    project_id: str,
+    url: str,
+    method: str = "GET",
+    headers: dict | None = None,
+    body: str = "",
+    identity_context: str = "anonymous",
+    hyp_id: str | None = None,
+    action_type: str = "read_probe",
+) -> str:
+    """Execute a Scope-Guard-enforced HTTP probe with automatic rate limiting, circuit breaking, and experiment logging."""
+    res = _engine.execute_http_probe(
+        project_id, url, method=method, headers=headers, body=body,
+        identity_context=identity_context, hyp_id=hyp_id, action_type=action_type,
+    )
+    # Return compact structured output to protect DeepSeek 4.1 Flash context window
+    compact = {k: v for k, v in res.items() if k not in ("raw_request", "raw_response")}
+    if "body" in compact and isinstance(compact["body"], str):
+        compact["body"] = compact["body"][:2000]
+    return _ok(compact)
+
+
+@mcp.tool()
+def finding_create_and_stage(
+    project_id: str,
+    title: str,
+    cls: str,
+    target: str,
+    endpoint: str,
+    verdict: str,
+    hyp_id: str | None = None,
+    severity: str = "medium",
+    root_cause: str = "",
+    impact: str = "",
+) -> str:
+    """Create a finding and promote it to 'candidate' state (requires explicit verifiable verdict criteria)."""
+    created = _engine.create_finding(project_id, title, cls, target, endpoint, hyp_id=hyp_id, severity=severity, root_cause=root_cause, impact=impact)
+    staged = _engine.transition_finding(created["finding_id"], "candidate", reason="Promoted with verdict criteria", verdict=verdict)
+    return _ok(staged)
+
+
+@mcp.tool()
+def finding_validate_oracle(finding_id: int, oracle_path: str, ctx: dict | None = None) -> str:
+    """Run Independent Validator subprocess Oracle against a candidate finding; verifies SHA-256 evidence before promoting."""
+    return _ok(_engine.validate_candidate_with_oracle(finding_id, oracle_path, ctx=ctx))
+
+
+@mcp.tool()
+def report_generate(project_id: str) -> str:
+    """Generate a secret-redacted SRC Markdown report (strictly verified findings with intact SHA-256 evidence only)."""
+    out_path = _engine.generate_src_report(project_id)
+    return _ok({"report_path": str(out_path)})
+
+
+@mcp.tool()
+def radar_generate(period: str = "weekly") -> str:
+    """Generate source-backed Research Radar report (period: daily | weekly | monthly)."""
+    from sec_research.radar.generator import ResearchRadarGenerator
+    gen = ResearchRadarGenerator(_db)
+    if period == "daily":
+        return _ok(gen.generate_daily())
+    if period == "monthly":
+        return _ok(gen.generate_monthly())
+    return _ok(gen.generate_weekly())
+
+
+@mcp.tool()
+def env_health_check() -> str:
+    """Run automated Environment Health Check across runtimes, DB, Go PD tools, browsers, SAST, and Scope Guard."""
+    from sec_research.env.health_check import run_health_check
+    return _ok(run_health_check(db=_db))
+
+
+if __name__ == "__main__":
+    mcp.run(transport="stdio")

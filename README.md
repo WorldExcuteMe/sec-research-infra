@@ -2,7 +2,7 @@
 
 **AI Security Research Infrastructure 2.0** — 以现代网络安全研究为核心、持续安全情报为知识源、漏洞根因与补丁安全不变量为研究基础、假设驱动实验与独立验证为执行方式、Benchmark 驱动持续进化的本地 AI 安全研究基础设施。
 
-> Built natively on **Web DeepSeek Harness (`http://127.0.0.1:3080/`) + DeepSeek 4.1 Flash**, integrating an 18-tool **MCP Server** (`mcp__sec_research__*`), a **5-Level / 31-Skill** taxonomy (`.dsh/skills/`), a **15-module Hybrid Research Knowledge Base**, a **Programmatic Scope Guard Gateway**, and a lightweight **8-View Research Dashboard**.
+> Built natively on **Web DeepSeek Harness (`http://127.0.0.1:3080/`) + DeepSeek 4.1 Flash**, integrating a **27-tool MCP Server** (`mcp__sec_research__*`), a **5-Level / 35-Skill** taxonomy (`.dsh/skills/`), a **15-module Hybrid Research Knowledge Base**, **Research Frontier Engine 1.0** (Prior Art / Contradiction Mining / Cross-domain Synthesis / Counterfactual / QD Novelty / Negative Knowledge / Pareto Gap / Patch Lineage / A-B-C Benchmark), a **Programmatic Scope Guard Gateway**, and a lightweight **9-View Research Dashboard**.
 
 ---
 
@@ -99,6 +99,12 @@ py -3.12 -m venv .venv
 # 生成可溯源研究雷达（每日 / 每周 / 每月）
 .\.venv\Scripts\python.exe -m sec_research.cli radar --period all
 
+# 运行研究前沿发现（Prior Art -> Contradictions -> Cross-domain -> Counterfactual -> QD Pareto）
+.\.venv\Scripts\python.exe -m sec_research.cli frontier --area "API Security" --context "Modern Multi-Tenant API / GitHub OSS"
+
+# 运行 A/B/C 三组控制变量对照 Benchmark（Baseline vs Knowledge vs Frontier，12 项指标）
+.\.venv\Scripts\python.exe -m sec_research.cli abc-benchmark --rounds 2
+
 # 运行本地隔离变体知识迁移与 12 指标回归 Benchmark
 .\.venv\Scripts\python.exe -m sec_research.cli benchmark
 
@@ -156,4 +162,5 @@ py -3 -B tools/review_eval.py
 - 全面审计与技术债务：[docs/audit/01-Workspace-Audit.md](docs/audit/01-Workspace-Audit.md) · [docs/audit/06-Refactoring-Plan.md](docs/audit/06-Refactoring-Plan.md)
 - 系统架构与数据库 ERD：[docs/architecture/01-Architecture-Overview.md](docs/architecture/01-Architecture-Overview.md) · [docs/architecture/02-Database-ERD-and-Schema.md](docs/architecture/02-Database-ERD-and-Schema.md)
 - 部署运维与备份恢复：[docs/operations/Deployment-and-Operations.md](docs/operations/Deployment-and-Operations.md)
+- 研究前沿引擎（Frontier 1.0）审计、架构、A/B/C 实验与 DeepSeek 启动词：[docs/frontier/00-Phase0-Audit.md](docs/frontier/00-Phase0-Audit.md) · [docs/frontier/01-Phase1-Architecture.md](docs/frontier/01-Phase1-Architecture.md) · [docs/frontier/02-Acceptance-and-ABC-Report.md](docs/frontier/02-Acceptance-and-ABC-Report.md) · [docs/frontier/DeepSeek-Launch-Prompt.md](docs/frontier/DeepSeek-Launch-Prompt.md)
 - 重构前后对比与八项验收：[docs/operations/Refactoring-Comparison-and-Acceptance.md](docs/operations/Refactoring-Comparison-and-Acceptance.md)

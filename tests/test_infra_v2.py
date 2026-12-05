@@ -113,7 +113,7 @@ def test_end_to_end_migration_benchmark_and_postmortem(tmp_db: ResearchDB):
 
 def test_skills_radar_and_dashboard_eight_views():
     sk = build_and_sync_skills()
-    assert sk["total_skills"] == 31 and sk["errors"] == []
+    assert sk["total_skills"] >= 35 and sk["errors"] == []
     hc = run_health_check(write_report=False)
     assert hc["services"]["scope_guard_self_test"] == "PASS"
     assert hc["tools_summary"]["verified"] >= 14

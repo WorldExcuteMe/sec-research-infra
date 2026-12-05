@@ -130,6 +130,47 @@
       "notes": "模板条目：automated_scanning=no 时只用浏览器/手工，不跑 nuclei/ffuf"
     },
     {
+      "name": "Airtable (hackerone)",
+      "platform": "hackerone",
+      "handle": "airtable",
+      "url": "https://hackerone.com/airtable",
+      "opened": "2026-12-06",
+      "in_scope": [
+        "staging.airtable.com",
+        "*.staging.airtable.com",
+        "api-staging.airtable.com",
+        "mcp.staging.airtable.com",
+        "*.staging-airtableblocks.com"
+      ],
+      "out_of_scope": [
+        "airtable.com",
+        "www.airtable.com",
+        "api.airtable.com",
+        "mcp.airtable.com",
+        "blog.airtable.com",
+        "community.airtable.com",
+        "dl.airtable.com",
+        "dl.getforma.com",
+        "guide.airtable.com",
+        "support.airtable.com",
+        "# iOS/Android/Windows/macOS 客户端均 out_of_scope（非主机规则，仅记录）"
+      ],
+      "policy": {
+        "automated_scanning": "yes",
+        "dos": false,
+        "social_engineering": false,
+        "physical": false,
+        "cloud_metadata": false,
+        "test_accounts_required": true,
+        "notes": "政策原文（2026-12-06 抓取，见 policy-snapshot-2026-12-06.md）：允许使用扫描器但『纯扫描器输出』不予受理，报告必须含人工分析；只能打 staging，生产 airtable.com 与所有客户端 out of scope；Enterprise 范围 = staging.airtable.com/admin 全域（user management / service accounts / user groups / workspace / base / interface / data sets / report generation），需按项目指南申请 enterprise 测试账号。明确不接：plan/计费限制绕过（含 API、并发、竞态、批量导入）、feature-flag 强开、CSV 公式注入、任意文件上传、安全头缺失、通用信息泄露、用户名/邮箱枚举、单用户或单 workspace 的 DoS、邀请滥用、Host 头跳转、DMARC/DKIM/SPF、DNSSEC、session cookie 时长、密码策略、非敏感内部 ID 泄露、第三方登录绕过 2FA。"
+      },
+      "rate_limit": {
+        "concurrency": 2,
+        "requests_per_second": 2
+      },
+      "notes": "2026-12-06 首次实战选定目标。注册入口已核验：staging.airtable.com/signup 返回 200，仅 email 字段、无手机号、无邀请门槛；api-staging 未带 token 返回 401。主攻 BOLA/BFLA、API key 作用域、MCP 客户端信任边界。"
+    },
+    {
       "name": "Banco Plata (hackerone)",
       "platform": "hackerone",
       "handle": "banco_plata",

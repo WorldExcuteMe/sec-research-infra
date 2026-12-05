@@ -233,5 +233,99 @@ def env_health_check() -> str:
     return _ok(run_health_check(db=_db))
 
 
+# ── Research Frontier Engine 1.0 Tools ───────────────────────────────────────
+
+@mcp.tool()
+def frontier_prior_art_map(research_area: str, focus_query: str = "") -> str:
+    """Build a traceable Prior Art Map (covered vs uncovered conditions, threat models, limitations, potential gaps)."""
+    from sec_research.frontier.prior_art import PriorArtMapper
+    return _ok(PriorArtMapper(_db).build_prior_art_map(research_area, focus_query))
+
+
+@mcp.tool()
+def frontier_mine_contradictions(limit: int = 8) -> str:
+    """Mine assumption, implementation, architecture, version, and threat-model contradictions across KB sources."""
+    from sec_research.frontier.contradiction import ContradictionMiner
+    return _ok(ContradictionMiner(_db).mine_from_kb(limit=limit))
+
+
+@mcp.tool()
+def frontier_run_discovery(
+    research_area: str = "API Security",
+    target_context: str = "Modern Multi-Tenant API / OSS Backend",
+    focus_domains: list[str] | None = None,
+    portfolio_budget: int = 9,
+) -> str:
+    """Run full Research Frontier pipeline (Prior Art -> Contradictions -> Cross-domain -> Counterfactual -> Invariants -> Patch Lineage -> QD Novelty -> Pareto Gaps)."""
+    from sec_research.frontier.hypothesis_engine import FrontierHypothesisEngine
+    return _ok(FrontierHypothesisEngine(_db).run_frontier_discovery(research_area, target_context, focus_domains, portfolio_budget))
+
+
+@mcp.tool()
+def frontier_scan_oss_repo(repo_dir: str, max_files: int = 80) -> str:
+    """Scan an authorized local / GitHub open-source repository for cross-route security invariant inconsistencies."""
+    from sec_research.frontier.invariant_miner import SecurityInvariantMiner
+    return _ok(SecurityInvariantMiner(_db).scan_oss_source_inconsistency(repo_dir, max_files=max_files))
+
+
+@mcp.tool()
+def frontier_ingest_github_evolution(repo_full_name: str, limit: int = 5) -> str:
+    """Ingest recent commit evolution of a GitHub open-source repository via `gh` CLI (sanitized untrusted data)."""
+    from sec_research.frontier.non_sec_intel import NonSecurityKnowledgeIngestor
+    return _ok(NonSecurityKnowledgeIngestor(_db).ingest_github_repo_evolution(repo_full_name, limit=limit))
+
+
+@mcp.tool()
+def frontier_check_negative_kb(candidate_hypothesis: str, current_architecture: str) -> str:
+    """Check Negative Knowledge Engine for previously studied/falsified directions (supports reactivation under new architectures)."""
+    from sec_research.frontier.negative_kb import NegativeKnowledgeEngine
+    return _ok(NegativeKnowledgeEngine(_db).evaluate_suppression(candidate_hypothesis, current_architecture))
+
+
+@mcp.tool()
+def frontier_design_experiment(
+    research_question: str,
+    hypothesis: str,
+    threat_model: str,
+    test_environment: str,
+    independent_variables: list[str],
+    dependent_variables: list[str],
+    control_variables: list[str],
+    baseline: str,
+    expected_results: str,
+    counter_evidence: str,
+    falsification_conditions: str,
+    resource_budget: dict,
+    evaluation_metrics: list[str],
+    research_id: str | None = None,
+) -> str:
+    """Create a 13-element controlled scientific Experiment Design with explicit falsification conditions."""
+    from sec_research.frontier.experiment_designer import ExperimentDesigner
+    return _ok(
+        ExperimentDesigner(_db).design_experiment(
+            research_question=research_question, hypothesis=hypothesis, threat_model=threat_model,
+            test_environment=test_environment, independent_variables=independent_variables,
+            dependent_variables=dependent_variables, control_variables=control_variables,
+            baseline=baseline, expected_results=expected_results, counter_evidence=counter_evidence,
+            falsification_conditions=falsification_conditions, resource_budget=resource_budget,
+            evaluation_metrics=evaluation_metrics, research_id=research_id,
+        )
+    )
+
+
+@mcp.tool()
+def frontier_abc_benchmark(rounds: int = 2) -> str:
+    """Run controlled multi-round A/B/C Benchmark (Agent A Baseline vs Agent B Knowledge vs Agent C Frontier) across 12 metrics."""
+    from sec_research.frontier.abc_benchmark import run_abc_benchmark
+    return _ok(run_abc_benchmark(_db, rounds=rounds))
+
+
+@mcp.tool()
+def frontier_postmortem(project_id: str) -> str:
+    """Run 14-point Frontier Postmortem auditing path convergence, cross-domain coverage, novelty, and negative knowledge updates."""
+    from sec_research.frontier.postmortem import run_frontier_postmortem
+    return _ok(run_frontier_postmortem(project_id, _db))
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

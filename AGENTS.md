@@ -40,6 +40,11 @@
 - **建模与假设**：`mcp__sec_research__project_create` / `scope_check` / `asm_update` / `hypotheses_generate`
 - **受控实验与独立验证**：`mcp__sec_research__controlled_http_probe` / `finding_create_and_stage` / `finding_validate_oracle` / `report_generate`
 - **雷达与健康检查**：`mcp__sec_research__radar_generate` / `env_health_check`
+- **研究前沿引擎（Research Frontier Engine 1.0）**：
+  - 预算分配：**40% Mature（成熟稳健） + 40% Adjacent（邻域/补丁演进/不变量差异） + 20% High-Novelty（跨领域/反事实/矛盾驱动）**。
+  - 核心工具：`mcp__sec_research__frontier_prior_art_map` / `frontier_mine_contradictions` / `frontier_run_discovery` / `frontier_scan_oss_repo` / `frontier_ingest_github_evolution` / `frontier_check_negative_kb` / `frontier_design_experiment` / `frontier_abc_benchmark` / `frontier_postmortem`。
+  - **前沿铁律**：高新颖性猜想 ≠ 研究成果；严禁关键词拼接；未查 Prior Art 禁止宣称空白；只有经独立实验验证成立并具 SHA-256 证据的发现才计为成果，被证伪的探索必须带适用条件写入 `negative_knowledge`。
+- **多平台授权研究范围**：支持 **GitHub 开源项目本地构建与补丁谱系审计**（遵循 GitHub Security Advisories 负责任披露）、**协议/标准实现差异研究**、**本地隔离靶场** 以及 **明确授权的 SRC / HackerOne / Bugcrowd 项目**。
 - **本地 5 层 Skills**：位于 `.dsh/skills/`（按需加载，不一次倾倒大量长文本进上下文）：
   - Level 1 Core: `research-planning`, `scope-validation`, `evidence-collection`, `knowledge-retrieval`, `task-recovery`
   - Level 2 Research: `cve-analysis`, `patch-analysis`, `paper-analysis`, `paradigm-discovery`, `root-cause-analysis`, `hypothesis-generation`

@@ -102,6 +102,20 @@ def api_environment():
     return run_health_check(db=_db, write_report=False)
 
 
+@app.get("/api/frontier")
+def api_frontier():
+    return {
+        "prior_art_maps": _rows("SELECT map_id, research_area, coverage_score, confidence, lifecycle_state, updated_at FROM prior_art_maps ORDER BY updated_at DESC LIMIT 20"),
+        "contradictions": _rows("SELECT conflict_id, conflict_type, source_a_id, source_b_id, conflicting_claims, confidence, lifecycle_state FROM research_contradictions ORDER BY confidence DESC LIMIT 20"),
+        "syntheses": _rows("SELECT synth_id, method, domains_json, security_impact, confidence FROM cross_domain_syntheses ORDER BY created_at DESC LIMIT 20"),
+        "gap_cards": _rows("SELECT research_id, title, research_area, origin, is_pareto_optimal, validation_status, confidence, metrics_json FROM research_gap_cards ORDER BY is_pareto_optimal DESC, confidence DESC LIMIT 30"),
+        "novelty_archive": _rows("SELECT archive_id, title, exploration_bucket, niche_key, novelty_score, quality_score, is_duplicate, outcome_status FROM novelty_archive ORDER BY novelty_score DESC LIMIT 30"),
+        "negative_knowledge": _rows("SELECT neg_id, category, original_hypothesis, applicable_scope, rejection_reason, repeat_count FROM negative_knowledge ORDER BY updated_at DESC LIMIT 20"),
+        "patch_lineages": _rows("SELECT lineage_id, vuln_family, projects_json, cves_json, security_invariant FROM patch_lineages ORDER BY updated_at DESC LIMIT 15"),
+        "abc_benchmarks": _rows("SELECT abc_run_id, suite_name, rounds, agent_a_metrics_json, agent_b_metrics_json, agent_c_metrics_json, created_at FROM abc_benchmark_runs ORDER BY created_at DESC LIMIT 10"),
+    }
+
+
 HTML_UI = """<!doctype html>
 <html lang="zh-CN">
 <head>
@@ -142,6 +156,7 @@ HTML_UI = """<!doctype html>
   <button data-tab="workspace">6. Research Workspace</button>
   <button data-tab="evaluation">7. Evaluation</button>
   <button data-tab="environment">8. Environment</button>
+  <button data-tab="frontier">9. Frontier Engine</button>
 </nav>
 <main id="app">Loading...</main>
 <script>
@@ -192,6 +207,14 @@ async function render(tab, q=''){
     app.innerHTML = '<h3>Services & Health ('+esc(d.overall_status)+')</h3><pre>'+esc(JSON.stringify(d.services,null,2))+'</pre>'+
       '<h3>Tool Registry ('+d.tools_summary.verified+'/'+d.tools_summary.total+' Verified)</h3>'+
       tbl(['tool_id','name','category','health_status','version','scope_restrictions','installation_path'], d.tool_registry);
+  } else if(tab==='frontier'){
+    app.innerHTML = '<h3>Pareto-Optimal Research Gap Cards</h3>'+tbl(['research_id','is_pareto_optimal','origin','validation_status','confidence','title'], d.gap_cards)+
+      '<h3>A/B/C Controlled Benchmarks (Baseline vs Knowledge vs Frontier)</h3>'+tbl(['abc_run_id','suite_name','rounds','agent_a_metrics_json','agent_b_metrics_json','agent_c_metrics_json'], d.abc_benchmarks)+
+      '<h3>Contradiction Miner</h3>'+tbl(['conflict_id','conflict_type','source_a_id','source_b_id','confidence','conflicting_claims'], d.contradictions)+
+      '<h3>Cross-Domain Syntheses</h3>'+tbl(['synth_id','method','domains_json','security_impact'], d.syntheses)+
+      '<h3>Novelty Quality-Diversity Archive</h3>'+tbl(['archive_id','exploration_bucket','niche_key','novelty_score','quality_score','outcome_status','title'], d.novelty_archive)+
+      '<h3>Negative Knowledge Engine</h3>'+tbl(['neg_id','category','applicable_scope','repeat_count','original_hypothesis','rejection_reason'], d.negative_knowledge)+
+      '<h3>Patch Lineages</h3>'+tbl(['lineage_id','vuln_family','projects_json','cves_json','security_invariant'], d.patch_lineages);
   }
 }
 document.querySelectorAll('#nav button').forEach(b=>b.addEventListener('click',()=>{

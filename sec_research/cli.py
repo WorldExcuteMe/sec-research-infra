@@ -19,6 +19,11 @@ def main(argv: list[str] | None = None) -> int:
     p_radar = sub.add_parser("radar")
     p_radar.add_argument("--period", choices=("daily", "weekly", "monthly", "all"), default="all")
     sub.add_parser("benchmark")
+    p_fr = sub.add_parser("frontier")
+    p_fr.add_argument("--area", default="API Security")
+    p_fr.add_argument("--context", default="Modern Multi-Tenant API / OSS Backend")
+    p_abc = sub.add_parser("abc-benchmark")
+    p_abc.add_argument("--rounds", type=int, default=2)
     sub.add_parser("health")
     sub.add_parser("skills-sync")
     p_bak = sub.add_parser("backup")
@@ -57,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "benchmark":
         from sec_research.eval.benchmark import run_migration_and_regression_benchmark
         print(json.dumps(run_migration_and_regression_benchmark(db), indent=2, ensure_ascii=False))
+    elif args.cmd == "frontier":
+        from sec_research.frontier.hypothesis_engine import FrontierHypothesisEngine
+        print(json.dumps(FrontierHypothesisEngine(db).run_frontier_discovery(args.area, args.context), indent=2, ensure_ascii=False))
+    elif args.cmd == "abc-benchmark":
+        from sec_research.frontier.abc_benchmark import run_abc_benchmark
+        print(json.dumps(run_abc_benchmark(db, rounds=args.rounds), indent=2, ensure_ascii=False))
     elif args.cmd == "health":
         from sec_research.env.health_check import run_health_check
         print(json.dumps(run_health_check(db), indent=2, ensure_ascii=False))

@@ -22,13 +22,41 @@ from sec_research.storage.db import ResearchDB, sha256_text, utc_now
 VEC_DIM = 256
 MODEL_NAME = "local-hashing-ngram-256"
 TOKEN_RE = re.compile(r"[a-z0-9_.\-:/]+|[\u4e00-\u9fff]{1,2}")
+
+BILINGUAL_SYNONYMS: dict[str, str] = {
+    "越权": "authorization bola idor bfla access control ownership privilege",
+    "鉴权": "authorization authentication access control token jwt oauth",
+    "多租户": "multi-tenant tenant isolation cross-tenant workspace",
+    "请求走私": "smuggling desync cache poisoning http/2 framing",
+    "缓存投毒": "cache poisoning cache deception smuggling unkeyed header",
+    "路径穿越": "path traversal directory traversal zip slip canonicalization symlink",
+    "注入": "injection sqli ssti command injection prompt injection",
+    "提示词注入": "prompt injection jailbreak llm agent mcp indirect injection",
+    "大模型": "llm agent prompt injection jailbreak mcp ai security",
+    "补丁": "patch diff commit fix security invariant constraint",
+    "沉默修复": "silent fix commit without cve patch",
+    "供应链": "supply chain dependency confusion ci/cd package hijack",
+    "竞态": "race condition toctou concurrency atomic state machine",
+    "反序列化": "deserialization pickle gadget prototype pollution",
+    "云安全": "cloud security kubernetes ssrf metadata multi-tenant iam",
+    "bola": "idor object ownership authorization 越权",
+    "ssrf": "server-side request forgery redirect metadata 内网探测",
+    "smuggling": "desync cache poisoning 请求走私",
+}
+
+
+def expand_security_query(text: str) -> str:
+    """Expand bilingual security concepts so Chinese queries recall English papers/CVEs and vice versa."""
+    low = (text or "").lower()
+    extras = [exp for key, exp in BILINGUAL_SYNONYMS.items() if key in low]
+    return f"{text} {' '.join(extras)}".strip() if extras else (text or "")
 EXACT_ID_RE = re.compile(r"^(CVE-\d{4}-\d{4,7}|GHSA-[a-z0-9-]+|OSV-[A-Za-z0-9-]+|CWE-\d+|WSTG-[A-Z]{4}-\d{2}|arxiv:[^\s]+|paradigm:[^\s]+|patch:[^\s]+|inv:[^\s]+|pat:[^\s]+)$", re.IGNORECASE)
 
 
 def compute_embedding(text: str, dim: int = VEC_DIM) -> list[float]:
     """Deterministic lightweight semantic-lexical embedding (zero GPU / zero daemon RAM)."""
     vec = np.zeros(dim, dtype=np.float32)
-    tokens = TOKEN_RE.findall((text or "").lower())
+    tokens = TOKEN_RE.findall(expand_security_query(text).lower())
     if not tokens:
         return vec.tolist()
     # Add unigrams + bigrams + character 3-grams for cross-form/framework matching
@@ -121,10 +149,17 @@ class HybridKnowledgeSearch:
         return None
 
     def fts_search(self, query: str, doc_types: list[str] | None = None, limit: int = 15) -> list[dict]:
-        toks = [t for t in re.findall(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+", query) if len(t) >= 2]
+        expanded = expand_security_query(query)
+        seen_t: set[str] = set()
+        toks: list[str] = []
+        for t in re.findall(r"[A-Za-z0-9_]+|[\u4e00-\u9fff]+", expanded):
+            tl = t.lower()
+            if len(t) >= 2 and tl not in seen_t:
+                seen_t.add(tl)
+                toks.append(t)
         if not toks:
             return []
-        fts_q = " OR ".join(f'"{t}"' for t in toks[:10])
+        fts_q = " OR ".join(f'"{t}"' for t in toks[:16])
         sql = "SELECT doc_id, doc_type, title, snippet(kb_fts, 3, '[', ']', '...', 18) AS snippet, bm25(kb_fts) AS rank FROM kb_fts WHERE kb_fts MATCH ?"
         args: list = [fts_q]
         if doc_types:

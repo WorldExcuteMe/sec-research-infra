@@ -102,5 +102,31 @@
     "data_version": "v1",
     "quality_tier": "Peer-reviewed",
     "reliability_score": 0.93
+  },
+  {
+    "source_id": "openalex_venues",
+    "name": "OpenAlex Top Security Venues (S&P/USENIX/CCS/NDSS + Abstracts)",
+    "source_type": "academic_venue_index",
+    "endpoint": "https://api.openalex.org/works",
+    "auth_mode": "none",
+    "rate_limit_rps": 3.0,
+    "sync_frequency": "weekly",
+    "data_license": "CC0",
+    "data_version": "v1",
+    "quality_tier": "Peer-reviewed",
+    "reliability_score": 0.95
+  },
+  {
+    "source_id": "silent_fixes",
+    "name": "OSS Silent Security Fix Radar (GitHub Commits without CVE)",
+    "source_type": "silent_fix_radar",
+    "endpoint": "https://api.github.com/repos",
+    "auth_mode": "gh_cli_or_env:GITHUB_TOKEN",
+    "rate_limit_rps": 1.0,
+    "sync_frequency": "daily",
+    "data_license": "Upstream Repo License",
+    "data_version": "v3",
+    "quality_tier": "Unverified",
+    "reliability_score": 0.78
   }
 ]

@@ -159,13 +159,17 @@ def test_differential_experiment_feedback_and_abc_benchmark(frontier_db: Researc
     assert abc["agent_c"]["evidence_quality"] == 1.0
 
 
-def test_mcp_27_tools_35_skills_and_dashboard_frontier_view():
+def test_mcp_33_tools_35_skills_and_dashboard_frontier_view():
     sk = build_and_sync_skills()
     assert sk["total_skills"] == 35 and sk["errors"] == []
     tools = asyncio.run(mcp.list_tools())
-    assert len(tools) == 27
+    assert len(tools) >= 33
     names = {t.name for t in tools}
-    assert {"frontier_prior_art_map", "frontier_mine_contradictions", "frontier_run_discovery", "frontier_scan_oss_repo", "frontier_abc_benchmark"} <= names
+    assert {
+        "frontier_prior_art_map", "frontier_mine_contradictions", "frontier_run_discovery",
+        "frontier_scan_oss_repo", "frontier_abc_benchmark",
+        "intel_sync_silent_fixes", "kb_generate_semgrep_rule", "kb_cross_verify", "radar_generate_delta",
+    } <= names
 
     client = TestClient(dashboard_app)
     r = client.get("/api/frontier")

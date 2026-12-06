@@ -1,0 +1,6 @@
+---
+description: Universal security research workflow, Scope Guard redlines, MCP tools, and 5-level skills for sec-research-infra.
+alwaysApply: true
+---
+Follow `AGENTS.md` in the repository root for all research and security testing tasks.
+Use the `sec_research` MCP server configured in `.cursor/mcp.json` (or `python -m sec_research.cli` as CLI fallback), enforce Scope Guard on all active probes, and load 5-level skills on demand from `.agents/skills/`.

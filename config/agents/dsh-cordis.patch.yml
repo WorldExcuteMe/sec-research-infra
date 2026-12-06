@@ -1,0 +1,11 @@
+# Optional: Backwards-compatible mount for Web DeepSeek Harness (~/.dsh/profiles/web/cordis.patch.yml)
+- insert:
+    - id: mcp-sec-research
+      name: '@deepseek-ai/dsh-mcp-client'
+      config:
+        serverName: sec_research
+        transport: stdio
+        command: 'python'
+        args: ['scripts/run_mcp.py']
+        cwd: '<ABS_PATH_TO_SEC_RESEARCH_INFRA>'
+        toolCallTimeoutMs: 60000

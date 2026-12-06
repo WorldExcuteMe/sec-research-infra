@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "sec_research": {
+      "command": "python",
+      "args": [
+        "scripts/run_mcp.py"
+      ],
+      "env": {
+        "PYTHONIOENCODING": "utf-8"
+      }
+    }
+  }
+}

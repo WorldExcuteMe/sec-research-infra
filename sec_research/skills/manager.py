@@ -12,7 +12,7 @@ from pathlib import Path
 
 import yaml
 
-from sec_research.config import WORKSPACE_ROOT
+from sec_research.config import UNIVERSAL_SKILLS_DIRS, WORKSPACE_ROOT
 from sec_research.storage.db import ResearchDB, utc_now
 
 DSH_SKILLS_DIR = WORKSPACE_ROOT / ".dsh" / "skills"
@@ -78,7 +78,7 @@ SKILL_CATALOG: list[dict] = [
     {
         "name": "task-recovery", "level": 1, "category": "Core",
         "description": "Resume interrupted multi-stage research tasks cleanly using persisted DB state, sync cursors, and hypothesis checkpoints.",
-        "whenToUse": "After timeouts, rate-limit pauses, circuit breaker trips, or new DSH sessions.",
+        "whenToUse": "After timeouts, rate-limit pauses, circuit breaker trips, or new agent sessions.",
         "preconditions": "Project state and sync runs stored in ResearchDB.",
         "required_context": "project_id or source_id, recent sync_runs and hypotheses states.",
         "inputs": "project_id, failure/timeout context.",
@@ -550,35 +550,37 @@ def _render_skill_md(s: dict) -> str:
 
 
 def build_and_sync_skills(db: ResearchDB | None = None) -> dict:
-    """Materialize all 31 5-Level Skills into .dsh/skills/ and sync them into ResearchDB."""
+    """Materialize all 5-Level Skills into universal agent directories (.agents/.gemini/.claude/.dsh) and sync to ResearchDB."""
     db = db or ResearchDB()
-    DSH_SKILLS_DIR.mkdir(parents=True, exist_ok=True)
+    for sdir in UNIVERSAL_SKILLS_DIRS:
+        sdir.mkdir(parents=True, exist_ok=True)
+    primary_dir = UNIVERSAL_SKILLS_DIRS[0]
     now = utc_now()
     written = 0
     errors: list[str] = []
 
     with db.tx() as conn:
         for s in SKILL_CATALOG:
-            skill_dir = DSH_SKILLS_DIR / s["name"]
-            skill_dir.mkdir(parents=True, exist_ok=True)
-            skill_file = skill_dir / "SKILL.md"
             content = _render_skill_md(s)
-            skill_file.write_text(content, encoding="utf-8")
-
-            # Strict YAML parse verification (ensures DSH dsh-skill-filesystem compatibility)
             parts = content.split("---", 2)
             parsed = yaml.safe_load(parts[1])
             if not parsed.get("name") or not parsed.get("description"):
                 errors.append(f"{s['name']}: missing name/description")
                 continue
 
+            primary_file = primary_dir / s["name"] / "SKILL.md"
+            for sdir in UNIVERSAL_SKILLS_DIRS:
+                target_dir = sdir / s["name"]
+                target_dir.mkdir(parents=True, exist_ok=True)
+                (target_dir / "SKILL.md").write_text(content, encoding="utf-8")
+
             digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
             conn.execute(
                 """INSERT INTO skill_versions(skill_id, version, level, file_path, sha256, status, updated_at)
-                   VALUES(?, '2.0.0', ?, ?, ?, 'active', ?)
+                   VALUES(?, '2.1.0', ?, ?, ?, 'active', ?)
                    ON CONFLICT(skill_id, version) DO UPDATE SET
                      sha256=excluded.sha256, file_path=excluded.file_path, updated_at=excluded.updated_at""",
-                (s["name"], s["level"], str(skill_file), digest, now),
+                (s["name"], s["level"], str(primary_file), digest, now),
             )
             db.add_relation(
                 conn, f"skill:{s['name']}", "skill", f"level:{s['level']}", "skill_level",
@@ -590,4 +592,9 @@ def build_and_sync_skills(db: ResearchDB | None = None) -> dict:
             )
             written += 1
 
-    return {"total_skills": written, "dir": str(DSH_SKILLS_DIR), "errors": errors}
+    return {
+        "total_skills": written,
+        "dir": str(primary_dir),
+        "synced_dirs": [str(d) for d in UNIVERSAL_SKILLS_DIRS],
+        "errors": errors,
+    }

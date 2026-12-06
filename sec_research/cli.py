@@ -26,6 +26,11 @@ def main(argv: list[str] | None = None) -> int:
     p_abc.add_argument("--rounds", type=int, default=2)
     sub.add_parser("health")
     sub.add_parser("skills-sync")
+    sub.add_parser("sync-silent-fixes")
+    sub.add_parser("backfill-abstracts")
+    sub.add_parser("cross-verify")
+    sub.add_parser("delta-radar")
+    sub.add_parser("agent-bootstrap")
     p_bak = sub.add_parser("backup")
     p_bak.add_argument("--label", default=None)
     p_res = sub.add_parser("restore")
@@ -71,6 +76,25 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "health":
         from sec_research.env.health_check import run_health_check
         print(json.dumps(run_health_check(db), indent=2, ensure_ascii=False))
+    elif args.cmd == "sync-silent-fixes":
+        from sec_research.intel.connectors import IntelligenceSyncManager
+        print(json.dumps(IntelligenceSyncManager(db).sync_silent_fixes(), indent=2, ensure_ascii=False))
+    elif args.cmd == "backfill-abstracts":
+        from sec_research.intel.connectors import IntelligenceSyncManager
+        print(json.dumps(IntelligenceSyncManager(db).backfill_paper_abstracts(), indent=2, ensure_ascii=False))
+    elif args.cmd == "cross-verify":
+        from sec_research.kb.lifecycle import CrossVerifier
+        print(json.dumps(CrossVerifier(db).run_cross_verification(), indent=2, ensure_ascii=False))
+    elif args.cmd == "agent-bootstrap":
+        from sec_research.skills.manager import build_and_sync_skills
+        from sec_research.env.health_check import run_health_check
+        sk = build_and_sync_skills(db)
+        hc = run_health_check(db, write_report=False)
+        svcs = hc.get("services", {})
+        print(json.dumps({"skills": sk, "agent_configs": svcs.get("agent_configs", {}), "universal_agent_ready": svcs.get("universal_agent_ready")}, indent=2, ensure_ascii=False))
+    elif args.cmd == "delta-radar":
+        from sec_research.radar.generator import ResearchRadarGenerator
+        print(json.dumps(ResearchRadarGenerator(db).generate_delta_radar(), indent=2, ensure_ascii=False))
     elif args.cmd == "skills-sync":
         from sec_research.skills.manager import build_and_sync_skills
         print(json.dumps(build_and_sync_skills(db), indent=2, ensure_ascii=False))

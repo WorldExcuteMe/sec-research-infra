@@ -1,4 +1,4 @@
-"""AI Security Research Infrastructure 2.0 — Native MCP Server for Web DeepSeek Harness (127.0.0.1:3080).
+"""AI Security Research Infrastructure 2.0 — Universal Multi-Agent MCP Server (Gemini CLI / Claude Code / Codex / Cursor / Antigravity / Web DSH).
 
 Mounted in ~/.dsh/profiles/web/cordis.patch.yml via `@deepseek-ai/dsh-mcp-client` (transport: stdio).
 Exposes tools under namespace `mcp__sec_research__*`.
@@ -175,7 +175,7 @@ def controlled_http_probe(
         project_id, url, method=method, headers=headers, body=body,
         identity_context=identity_context, hyp_id=hyp_id, action_type=action_type,
     )
-    # Return compact structured output to protect DeepSeek 4.1 Flash context window
+    # Return compact structured output to protect agent context windows
     compact = {k: v for k, v in res.items() if k not in ("raw_request", "raw_response")}
     if "body" in compact and isinstance(compact["body"], str):
         compact["body"] = compact["body"][:2000]
@@ -325,6 +325,51 @@ def frontier_postmortem(project_id: str) -> str:
     """Run 14-point Frontier Postmortem auditing path convergence, cross-domain coverage, novelty, and negative knowledge updates."""
     from sec_research.frontier.postmortem import run_frontier_postmortem
     return _ok(run_frontier_postmortem(project_id, _db))
+
+
+
+# ── Infrastructure 2.1 Universal & Executable Assets Tools ───────────────────
+
+@mcp.tool()
+def intel_sync_silent_fixes(per_repo: int = 15) -> str:
+    """Monitor core OSS repos for security-semantic commits without CVE IDs (Silent Fix Radar)."""
+    from sec_research.intel.connectors import IntelligenceSyncManager
+    return _ok(IntelligenceSyncManager(_db).sync_silent_fixes(per_repo=per_repo))
+
+
+@mcp.tool()
+def intel_backfill_abstracts(limit: int = 50) -> str:
+    """Backfill missing abstracts and arXiv links on peer-reviewed DOI papers via OpenAlex."""
+    from sec_research.intel.connectors import IntelligenceSyncManager
+    return _ok(IntelligenceSyncManager(_db).backfill_paper_abstracts(limit=limit))
+
+
+@mcp.tool()
+def kb_generate_semgrep_rule(patch_id: str) -> str:
+    """Generate a starter Semgrep YAML variant-hunting rule from a real stored security patch diff."""
+    from sec_research.kb.analyzers import ResearchKnowledgeAnalyzer
+    return _ok(ResearchKnowledgeAnalyzer(_db).generate_semgrep_rule_for_patch(patch_id))
+
+
+@mcp.tool()
+def kb_generate_lab_fixture(paper_id: str) -> str:
+    """Generate a minimal isolated local-lab verification fixture (positive & negative control) for an analyzed paper."""
+    from sec_research.kb.analyzers import ResearchKnowledgeAnalyzer
+    return _ok(ResearchKnowledgeAnalyzer(_db).generate_lab_fixture_for_paper(paper_id))
+
+
+@mcp.tool()
+def kb_cross_verify() -> str:
+    """Run automated multi-source Cross-Verifier to promote corroborated candidate_staged records to approved_prod."""
+    from sec_research.kb.lifecycle import CrossVerifier
+    return _ok(CrossVerifier(_db).run_cross_verification())
+
+
+@mcp.tool()
+def radar_generate_delta() -> str:
+    """Generate a Differential Delta Radar highlighting active KEV/high-EPSS CVEs, Silent Fixes, CCF-A/B papers, and Semgrep rules."""
+    from sec_research.radar.generator import ResearchRadarGenerator
+    return _ok(ResearchRadarGenerator(_db).generate_delta_radar())
 
 
 if __name__ == "__main__":

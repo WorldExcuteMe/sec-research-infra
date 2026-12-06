@@ -8,7 +8,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fastapi import FastAPI, Query
+from typing import Literal
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import HTMLResponse
 
 from sec_research.config import MODULE_DIRS
@@ -114,6 +115,37 @@ def api_frontier():
         "patch_lineages": _rows("SELECT lineage_id, vuln_family, projects_json, cves_json, security_invariant FROM patch_lineages ORDER BY updated_at DESC LIMIT 15"),
         "abc_benchmarks": _rows("SELECT abc_run_id, suite_name, rounds, agent_a_metrics_json, agent_b_metrics_json, agent_c_metrics_json, created_at FROM abc_benchmark_runs ORDER BY created_at DESC LIMIT 10"),
     }
+
+
+@app.get("/api/review-queue")
+def api_review_queue():
+    return {"candidates": _lifecycle.list_candidates()}
+
+
+@app.post("/api/review-queue/{entity_type}/{entity_id:path}")
+def api_review_action(
+    entity_type: str,
+    entity_id: str,
+    action: Literal["approve", "reject"] = Query(default="approve"),
+    reason: str = Query(default="Dashboard review"),
+):
+    from sec_research.kb.lifecycle import TABLE_MAP
+    if entity_type not in TABLE_MAP:
+        raise HTTPException(status_code=400, detail=f"Unsupported entity_type: {entity_type}")
+    table, pk = TABLE_MAP[entity_type]
+    with _db.tx() as conn:
+        row = conn.execute(f"SELECT lifecycle_state FROM {table} WHERE {pk}=?", (entity_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail=f"{entity_type}:{entity_id} not found")
+    cur_state = row["lifecycle_state"]
+    try:
+        if action == "approve":
+            if cur_state == "candidate_staged":
+                _lifecycle.transition(entity_type, entity_id, "reviewed", actor="dashboard_reviewer", reason=reason)
+            return _lifecycle.transition(entity_type, entity_id, "approved_prod", actor="dashboard_reviewer", reason=reason)
+        return _lifecycle.transition(entity_type, entity_id, "deprecated", actor="dashboard_reviewer", reason=reason)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 HTML_UI = """<!doctype html>

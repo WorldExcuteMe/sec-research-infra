@@ -128,8 +128,20 @@ def run_health_check(db: ResearchDB | None = None, write_report: bool = True) ->
     proxy_alive = _tcp_open("127.0.0.1", 7890)
     dsh_patch = DSH_HOME / "profiles" / "web" / "cordis.patch.yml"
     mcp_registered = dsh_patch.exists() and "mcp-sec-research" in dsh_patch.read_text(encoding="utf-8", errors="replace")
-    skills_dir = WORKSPACE_ROOT / ".dsh" / "skills"
+    skills_dir = WORKSPACE_ROOT / ".agents" / "skills"
+    if not skills_dir.exists():
+        skills_dir = WORKSPACE_ROOT / ".dsh" / "skills"
     skills_count = len(list(skills_dir.glob("*/SKILL.md"))) if skills_dir.exists() else 0
+    agent_files = {
+        "AGENTS.md": (WORKSPACE_ROOT / "AGENTS.md").exists(),
+        "GEMINI.md": (WORKSPACE_ROOT / "GEMINI.md").exists(),
+        "CLAUDE.md": (WORKSPACE_ROOT / "CLAUDE.md").exists(),
+        ".mcp.json": (WORKSPACE_ROOT / ".mcp.json").exists(),
+        ".agents/mcp_config.json": (WORKSPACE_ROOT / ".agents" / "mcp_config.json").exists(),
+        ".gemini/settings.json": (WORKSPACE_ROOT / ".gemini" / "settings.json").exists(),
+        ".cursor/mcp.json": (WORKSPACE_ROOT / ".cursor" / "mcp.json").exists(),
+        "scripts/run_mcp.py": (WORKSPACE_ROOT / "scripts" / "run_mcp.py").exists(),
+    }
 
     report = {
         "checked_at": utc_now(),
@@ -144,7 +156,9 @@ def run_health_check(db: ResearchDB | None = None, write_report: bool = True) ->
             "proxy_env": get_proxy_url() or "none",
             "database_sqlite_fts5": "UP",
             "mcp_registered_in_dsh": mcp_registered,
-            "workspace_dsh_skills_count": skills_count,
+            "workspace_skills_count": skills_count,
+            "universal_agent_ready": all(agent_files.values()),
+            "agent_configs": agent_files,
             "nuclei_templates_count": nuclei_count,
             "local_lab_juice_shop_present": (LABS_DIR / "juice-shop").exists(),
             "scope_guard_self_test": "PASS" if sg_ok else "FAIL",

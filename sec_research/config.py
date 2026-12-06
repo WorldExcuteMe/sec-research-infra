@@ -30,6 +30,8 @@ MODULE_DIRS = {
     "benchmark_records": INTEL_ROOT / "15_benchmark_records",
 }
 
+import sys as _sys
+
 DSH_HOME = Path(os.environ.get("DSH_HOME", Path.home() / ".dsh"))
 GO_BIN_DIR = Path(os.environ.get("GOBIN", Path.home() / "go" / "bin"))
 GO_SDK_BIN = Path.home() / "go-sdk" / "go" / "bin"
@@ -37,7 +39,25 @@ NUCLEI_TEMPLATES_DIR = Path.home() / "nuclei-templates"
 TOOLS_EXTRA_DIR = Path.home() / "Tools"
 LABS_DIR = Path.home() / "labs"
 EDGE_EXE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
-VENV_PYTHON = WORKSPACE_ROOT / ".venv" / "Scripts" / "python.exe"
+
+def resolve_venv_python() -> Path:
+    for cand in (
+        WORKSPACE_ROOT / ".venv" / "Scripts" / "python.exe",
+        WORKSPACE_ROOT / ".venv" / "bin" / "python",
+        WORKSPACE_ROOT / ".venv" / "bin" / "python3",
+    ):
+        if cand.exists():
+            return cand
+    return Path(_sys.executable)
+
+VENV_PYTHON = resolve_venv_python()
+
+UNIVERSAL_SKILLS_DIRS = (
+    WORKSPACE_ROOT / ".agents" / "skills",
+    WORKSPACE_ROOT / ".gemini" / "skills",
+    WORKSPACE_ROOT / ".claude" / "skills",
+    WORKSPACE_ROOT / ".dsh" / "skills",
+)
 
 
 @dataclass(frozen=True)

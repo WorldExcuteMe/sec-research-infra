@@ -22,7 +22,7 @@ from typing import Any
 import httpx
 
 from sec_research.config import MODULE_DIRS, get_nvd_api_key, get_proxy_url
-from sec_research.intel.venues import ARXIV_CATEGORIES, classify_venue, score_paper_relevance
+from sec_research.intel.venues import ARXIV_CATEGORIES, classify_venue, is_security_relevant_paper, score_paper_relevance
 from sec_research.storage.db import ResearchDB, sha256_text, utc_now
 
 DEFAULT_SOURCES = [
@@ -130,9 +130,48 @@ DEFAULT_SOURCES = [
         "quality_tier": "Peer-reviewed",
         "reliability_score": 0.93,
     },
+    {
+        "source_id": "openalex_venues",
+        "name": "OpenAlex Top Security Venues (S&P/USENIX/CCS/NDSS + Abstracts)",
+        "source_type": "academic_venue_index",
+        "endpoint": "https://api.openalex.org/works",
+        "auth_mode": "none",
+        "rate_limit_rps": 3.0,
+        "sync_frequency": "weekly",
+        "data_license": "CC0",
+        "data_version": "v1",
+        "quality_tier": "Peer-reviewed",
+        "reliability_score": 0.95,
+    },
+    {
+        "source_id": "silent_fixes",
+        "name": "OSS Silent Security Fix Radar (GitHub Commits without CVE)",
+        "source_type": "silent_fix_radar",
+        "endpoint": "https://api.github.com/repos",
+        "auth_mode": "gh_cli_or_env:GITHUB_TOKEN",
+        "rate_limit_rps": 1.0,
+        "sync_frequency": "daily",
+        "data_license": "Upstream Repo License",
+        "data_version": "v3",
+        "quality_tier": "Unverified",
+        "reliability_score": 0.78,
+    },
 ]
 
 GH_COMMIT_RE = re.compile(r"https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/commit/([0-9a-fA-F]{7,40})")
+GH_PULL_RE = re.compile(r"https?://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/(\d+)")
+SILENT_FIX_RE = re.compile(r"\b(authz|authorization|authentication|tenant|bypass|sanitize|canonical|traversal|ssrf|xss|csrf|sqli|injection|privilege|smuggl|toctou|race condition|security|escape|idor|bola|redirect|deserializ)\b", re.I)
+
+
+def _reconstruct_openalex_abstract(inv_idx: dict | None) -> str:
+    if not inv_idx or not isinstance(inv_idx, dict):
+        return ""
+    pos_map: dict[int, str] = {}
+    for word, positions in inv_idx.items():
+        for pos in positions:
+            pos_map[pos] = word
+    return " ".join(pos_map[i] for i in sorted(pos_map)) if pos_map else ""
+
 GITHUB_REPO_RE = re.compile(r"https?://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 CVE_RE = re.compile(r"CVE-\d{4}-\d{4,7}", re.IGNORECASE)
 
@@ -152,12 +191,16 @@ def _get_github_token() -> str | None:
 
 def _http_client(timeout: float = 25.0) -> httpx.Client:
     proxy = get_proxy_url()
-    return httpx.Client(
-        timeout=timeout,
-        follow_redirects=True,
-        proxy=proxy,
-        headers={"User-Agent": "AI-Security-Research-Infra/2.0 (Authorized Security Research)"},
-    )
+    kwargs: dict[str, Any] = {
+        "timeout": timeout,
+        "follow_redirects": True,
+        "headers": {"User-Agent": os.environ.get("SEC_RESEARCH_USER_AGENT", "AI-Security-Research-Infra/2.1 (Authorized Security Research)")},
+    }
+    if proxy:
+        import inspect
+        params = inspect.signature(httpx.Client.__init__).parameters
+        kwargs["proxy" if "proxy" in params else "proxies"] = proxy
+    return httpx.Client(**kwargs)
 
 
 def _request_with_retry(
@@ -484,7 +527,10 @@ class IntelligenceSyncManager:
     def sync_cisa_kev(self, limit: int = 30) -> dict:
         def worker(cursor: dict) -> dict:
             with _http_client() as client:
-                data = _request_with_retry(client, "GET", "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json").json()
+                try:
+                    data = _request_with_retry(client, "GET", "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json", retries=1).json()
+                except Exception:
+                    data = _request_with_retry(client, "GET", "https://raw.githubusercontent.com/cisagov/kev-data/main/known_exploited_vulnerabilities.json").json()
             entries = sorted(data.get("vulnerabilities", []), key=lambda x: x.get("dateAdded", ""), reverse=True)[:limit]
             ins = upd = dup = conf = 0
             with self.db.tx() as conn:
@@ -506,27 +552,45 @@ class IntelligenceSyncManager:
 
         return self._run_sync("cisa_kev", "incremental", worker)
 
-    def sync_epss(self, batch_limit: int = 50) -> dict:
+    def sync_epss(self, batch_limit: int = 250) -> dict:
+        """Backfill EPSS scores for all CVEs missing epss_score first, chunked cleanly."""
         def worker(cursor: dict) -> dict:
             with self.db.tx() as conn:
-                cves = [r["cve_id"] for r in conn.execute("SELECT cve_id FROM vulnerabilities WHERE cve_id IS NOT NULL ORDER BY updated_at DESC LIMIT ?", (batch_limit,)).fetchall()]
+                cves = [
+                    r["cve_id"]
+                    for r in conn.execute(
+                        "SELECT cve_id FROM vulnerabilities WHERE cve_id IS NOT NULL AND epss_score IS NULL ORDER BY is_kev DESC, updated_at DESC LIMIT ?",
+                        (batch_limit,),
+                    ).fetchall()
+                ]
+                if not cves:
+                    cves = [
+                        r["cve_id"]
+                        for r in conn.execute(
+                            "SELECT cve_id FROM vulnerabilities WHERE cve_id IS NOT NULL ORDER BY updated_at DESC LIMIT ?",
+                            (min(batch_limit, 80),),
+                        ).fetchall()
+                    ]
             if not cves:
                 return {"fetched": 0, "inserted": 0, "updated": 0, "dedup": 0, "conflicts": 0, "cursor_after": cursor}
+            fetched = upd = 0
             with _http_client() as client:
-                data = _request_with_retry(client, "GET", "https://api.first.org/data/v1/epss", params={"cve": ",".join(cves)}).json()
-            rows = data.get("data", [])
-            upd = 0
-            with self.db.tx() as conn:
-                for r in rows:
-                    cid = (r.get("cve") or "").upper()
-                    if not cid:
-                        continue
-                    conn.execute(
-                        "UPDATE vulnerabilities SET epss_score=?, epss_percentile=?, updated_at=? WHERE cve_id=?",
-                        (float(r.get("epss", 0)), float(r.get("percentile", 0)), utc_now(), cid),
-                    )
-                    upd += 1
-            return {"fetched": len(rows), "inserted": 0, "updated": upd, "dedup": 0, "conflicts": 0, "cursor_after": {"last_batch": len(cves), "at": utc_now()}}
+                for i in range(0, len(cves), 75):
+                    chunk = cves[i:i + 75]
+                    data = _request_with_retry(client, "GET", "https://api.first.org/data/v1/epss", params={"cve": ",".join(chunk)}).json()
+                    rows = data.get("data", [])
+                    fetched += len(rows)
+                    with self.db.tx() as conn:
+                        for r in rows:
+                            cid = (r.get("cve") or "").upper()
+                            if not cid:
+                                continue
+                            conn.execute(
+                                "UPDATE vulnerabilities SET epss_score=?, epss_percentile=?, updated_at=? WHERE cve_id=?",
+                                (float(r.get("epss", 0)), float(r.get("percentile", 0)), utc_now(), cid),
+                            )
+                            upd += 1
+            return {"fetched": fetched, "inserted": 0, "updated": upd, "dedup": 0, "conflicts": 0, "cursor_after": {"last_batch": len(cves), "at": utc_now()}}
 
         return self._run_sync("first_epss", "enrichment", worker)
 
@@ -581,8 +645,10 @@ class IntelligenceSyncManager:
 
     def sync_osv(self, packages: list[tuple[str, str]] | None = None, limit_per_pkg: int = 8) -> dict:
         targets = packages or [
-            ("PyPI", "django"), ("PyPI", "fastapi"), ("npm", "next"),
-            ("npm", "express"), ("Go", "github.com/gin-gonic/gin"),
+            ("PyPI", "django"), ("PyPI", "fastapi"), ("PyPI", "langchain-core"), ("PyPI", "authlib"),
+            ("npm", "next"), ("npm", "express"), ("npm", "jsonwebtoken"),
+            ("Go", "github.com/gin-gonic/gin"), ("Go", "k8s.io/kubernetes"),
+            ("Maven", "org.springframework.security:spring-security-core"),
         ]
 
         def worker(cursor: dict) -> dict:
@@ -628,19 +694,42 @@ class IntelligenceSyncManager:
         """Scan stored vulnerability references for GitHub commit URLs and fetch real patch diffs."""
         def worker(cursor: dict) -> dict:
             with self.db.tx() as conn:
-                rows = conn.execute("SELECT vuln_id, source_urls_json FROM vulnerabilities ORDER BY updated_at DESC LIMIT 120").fetchall()
+                rows = conn.execute("SELECT vuln_id, source_urls_json FROM vulnerabilities ORDER BY is_kev DESC, updated_at DESC LIMIT 350").fetchall()
+                existing_shas = {r["commit_sha"] for r in conn.execute("SELECT commit_sha FROM patches").fetchall()}
             candidates: list[tuple[str, str, str, str]] = []
+            pr_candidates: list[tuple[str, str, str, str]] = []
             seen = set()
             for r in rows:
                 for u in json.loads(r["source_urls_json"] or "[]"):
                     m = GH_COMMIT_RE.search(u)
-                    if m and (m.group(1), m.group(2)) not in seen:
+                    if m and m.group(2) not in existing_shas and (m.group(1), m.group(2)) not in seen:
                         seen.add((m.group(1), m.group(2)))
                         candidates.append((r["vuln_id"], m.group(1), m.group(2), u))
-                        if len(candidates) >= limit:
-                            break
+                    else:
+                        pm = GH_PULL_RE.search(u)
+                        if pm and (pm.group(1), f"pr:{pm.group(2)}") not in seen:
+                            seen.add((pm.group(1), f"pr:{pm.group(2)}"))
+                            pr_candidates.append((r["vuln_id"], pm.group(1), pm.group(2), u))
+                    if len(candidates) >= limit:
+                        break
                 if len(candidates) >= limit:
                     break
+            # Resolve PR URLs to merge/head commits if we still have budget
+            if len(candidates) < limit and pr_candidates:
+                hdrs = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+                tok = _get_github_token()
+                if tok:
+                    hdrs["Authorization"] = f"Bearer {tok}"
+                with _http_client() as client:
+                    for vid, repo, pr_num, pr_url in pr_candidates[: max(0, limit - len(candidates))]:
+                        try:
+                            pr_data = _request_with_retry(client, "GET", f"https://api.github.com/repos/{repo}/pulls/{pr_num}", headers=hdrs, retries=1).json()
+                            sha = pr_data.get("merge_commit_sha") or (pr_data.get("head") or {}).get("sha")
+                            if sha and sha not in existing_shas and (repo, sha) not in seen:
+                                seen.add((repo, sha))
+                                candidates.append((vid, repo, sha, f"https://github.com/{repo}/commit/{sha}"))
+                        except Exception:
+                            continue
 
             headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
             tok = _get_github_token()
@@ -702,17 +791,38 @@ class IntelligenceSyncManager:
 
         return self._run_sync("github_patches", "incremental", worker)
 
-    def sync_arxiv(self, max_results: int = 20, categories: tuple[str, ...] = ARXIV_CATEGORIES) -> dict:
+    def sync_arxiv(self, max_results: int = 40, categories: tuple[str, ...] = ARXIV_CATEGORIES) -> dict:
+        """Fetch security-focused arXiv preprints with strict noise filtering (no broad ti:LLM/ti:API noise)."""
         def worker(cursor: dict) -> dict:
-            cat_q = " OR ".join(f"cat:{c}" for c in categories)
-            query = f"({cat_q}) AND (ti:vulnerability OR ti:security OR ti:authorization OR ti:fuzzing OR ti:patch OR ti:API OR ti:LLM OR abs:CVE)"
-            params = {"search_query": query, "start": 0, "max_results": max_results, "sortBy": "submittedDate", "sortOrder": "descending"}
-            with _http_client() as client:
-                xml_text = _request_with_retry(client, "GET", "https://export.arxiv.org/api/query", params=params).text
+            queries = [
+                (
+                    "cat:cs.CR AND (ti:vulnerability OR ti:security OR ti:authorization OR ti:fuzzing "
+                    "OR ti:patch OR ti:exploit OR ti:attack OR ti:API OR ti:LLM OR ti:agent OR ti:cloud OR ti:web OR abs:CVE)",
+                    max(10, int(max_results * 0.7)),
+                ),
+                (
+                    "(cat:cs.SE OR cat:cs.PL OR cat:cs.NI OR cat:cs.AI OR cat:cs.DC) AND "
+                    "(ti:vulnerability OR ti:fuzzing OR ti:exploit OR ti:\"prompt injection\" OR ti:jailbreak "
+                    "OR ti:\"supply chain\" OR ti:\"access control\" OR ti:authorization OR abs:CVE)",
+                    max(8, int(max_results * 0.3)),
+                ),
+            ]
             ns = {"a": "http://www.w3.org/2005/Atom", "arxiv": "http://arxiv.org/schemas/atom"}
-            root = ET.fromstring(xml_text)
-            entries = root.findall("a:entry", ns)
-            ins = upd = dup = 0
+            entries = []
+            seen_ids: set[str] = set()
+            with _http_client(timeout=35.0) as client:
+                for q, lim in queries:
+                    params = {"search_query": q, "start": 0, "max_results": lim, "sortBy": "submittedDate", "sortOrder": "descending"}
+                    xml_text = _request_with_retry(client, "GET", "https://export.arxiv.org/api/query", params=params).text
+                    root = ET.fromstring(xml_text)
+                    for e in root.findall("a:entry", ns):
+                        raw_id_url = (e.findtext("a:id", "", ns) or "").strip()
+                        arxiv_id = raw_id_url.rsplit("/", 1)[-1].split("v")[0]
+                        if arxiv_id and arxiv_id not in seen_ids:
+                            seen_ids.add(arxiv_id)
+                            entries.append(e)
+                    time.sleep(1.0)
+            ins = upd = dup = skipped_noise = 0
             with self.db.tx() as conn:
                 for e in entries:
                     raw_id_url = (e.findtext("a:id", "", ns) or "").strip()
@@ -726,10 +836,13 @@ class IntelligenceSyncManager:
                     authors = [(a.findtext("a:name", "", ns) or "").strip() for a in e.findall("a:author", ns)]
                     prim_cat = e.find("arxiv:primary_category", ns)
                     area = prim_cat.attrib.get("term", "cs.CR") if prim_cat is not None else "cs.CR"
+                    vmeta = classify_venue("arXiv")
+                    if not is_security_relevant_paper(title, abstract, vmeta, area=area):
+                        skipped_noise += 1
+                        continue
                     repo_m = GITHUB_REPO_RE.search(abstract)
                     code_repo = repo_m.group(0) if repo_m else ""
                     cves = sorted(set(m.upper() for m in CVE_RE.findall(f"{title} {abstract}")))
-                    vmeta = classify_venue("arXiv")
                     rel_score = score_paper_relevance(title, abstract, vmeta, has_code=bool(code_repo))
 
                     exists = conn.execute("SELECT 1 FROM papers WHERE paper_id=?", (paper_id,)).fetchone()
@@ -755,70 +868,311 @@ class IntelligenceSyncManager:
                         self.db.add_relation(conn, paper_id, "paper", cid, "vulnerability", "references_cve", source_ref="arxiv_papers")
                     self.db.upsert_fts(conn, paper_id, "paper", title, abstract, f"arxiv {area} abstract_only")
                     ins += 1
-            return {"fetched": len(entries), "inserted": ins, "updated": upd, "dedup": dup, "conflicts": 0, "cursor_after": {"last_at": utc_now()}}
+            return {"fetched": len(entries), "inserted": ins, "updated": upd, "dedup": dup, "conflicts": 0, "cursor_after": {"last_at": utc_now(), "skipped_noise": skipped_noise}}
 
         return self._run_sync("arxiv_papers", "incremental", worker)
 
-    def sync_top_venues(self, limit: int = 15) -> dict:
-        """Index peer-reviewed security & SE papers via Crossref API with explicit CCF/CORE rank metadata."""
+    def sync_top_venues(self, limit: int = 50) -> dict:
+        """Index peer-reviewed top security & SE/Web venue papers via Crossref API (strictly CCF-A/B filtered)."""
+        target_venues = [
+            ("IEEE Symposium on Security and Privacy", "vulnerability security authorization web API cloud LLM fuzzing"),
+            ("ACM SIGSAC Conference on Computer and Communications Security", "vulnerability security authorization web API cloud LLM fuzzing"),
+            ("Network and Distributed System Security", "vulnerability security authorization web API cloud LLM fuzzing"),
+            ("USENIX Security", "vulnerability security authorization web API cloud LLM fuzzing"),
+            ("International Conference on Software Engineering", "vulnerability security patch fuzzing static analysis"),
+            ("ACM Web Conference", "security vulnerability authorization privacy API phishing"),
+            ("Automated Software Engineering", "vulnerability security patch fuzzing"),
+        ]
+        per_venue = max(6, limit // len(target_venues) + 2)
+
         def worker(cursor: dict) -> dict:
-            params = {
-                "query": "vulnerability security authorization API patch fuzzing",
-                "filter": "from-pub-date:2024-01-01,type:proceedings-article",
-                "sort": "published",
-                "order": "desc",
-                "rows": limit,
-            }
-            with _http_client() as client:
-                data = _request_with_retry(client, "GET", "https://api.crossref.org/works", params=params).json()
-            works = (data.get("message") or {}).get("items", [])
-            ins = dup = 0
-            with self.db.tx() as conn:
-                for w in works:
-                    doi = (w.get("DOI") or "").strip()
-                    titles = w.get("title") or []
-                    title = re.sub(r"\s+", " ", (titles[0] if titles else "")).strip()
-                    if not doi or not title:
+            fetched = ins = dup = skipped_noise = 0
+            with _http_client(timeout=30.0) as client:
+                for venue_query, topic_query in target_venues:
+                    params = {
+                        "query.container-title": venue_query,
+                        "query.bibliographic": topic_query,
+                        "filter": "from-pub-date:2024-01-01,type:proceedings-article",
+                        "sort": "relevance",
+                        "rows": per_venue,
+                    }
+                    try:
+                        data = _request_with_retry(client, "GET", "https://api.crossref.org/works", params=params).json()
+                    except Exception:
                         continue
-                    paper_id = f"doi:{doi.lower()}"
-                    if conn.execute("SELECT 1 FROM papers WHERE paper_id=?", (paper_id,)).fetchone():
-                        dup += 1
-                        continue
-                    containers = w.get("container-title") or []
-                    venue_raw = containers[0] if containers else "Peer-Reviewed Proceedings"
-                    vmeta = classify_venue(venue_raw)
-                    if vmeta["venue_type"] == "report":
-                        vmeta["venue_type"] = "conference"
-                        vmeta["quality_tier"] = "Peer-reviewed"
-                    abstract = re.sub(r"<[^>]+>", " ", w.get("abstract") or "").strip()
-                    authors = [
-                        f"{a.get('given', '')} {a.get('family', '')}".strip()
-                        for a in (w.get("author") or [])[:10]
-                    ]
-                    rel_score = score_paper_relevance(title, abstract, vmeta, has_code=False)
-                    parts = ((w.get("published") or {}).get("date-parts") or [[2025]])[0]
-                    pub_date = "-".join(str(x).zfill(2) for x in parts)
-                    src_url = w.get("URL") or f"https://doi.org/{doi}"
-                    fulltext_status = "abstract_only" if abstract else "metadata_only"
-                    now = utc_now()
-                    self._save_raw(conn, "top_venues_index", "paper", doi, {"doi": doi, "title": title, "venue": venue_raw, "abstract": abstract}, src_url, pub_date)
-                    conn.execute(
-                        """INSERT INTO papers(
-                             paper_id, doi, title, authors_json, published_at, venue, venue_type,
-                             ccf_rank, core_rank, research_area, abstract, fulltext_status, source_url,
-                             relevance_score, quality_tier, lifecycle_state, created_at, updated_at
-                           ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'security', ?, ?, ?, ?, ?, 'raw_ingested', ?, ?)""",
-                        (
-                            paper_id, doi, title, json.dumps(authors, ensure_ascii=False), pub_date,
-                            vmeta["venue"], vmeta["venue_type"], vmeta["ccf_rank"], vmeta["core_rank"],
-                            abstract, fulltext_status, src_url, rel_score, vmeta["quality_tier"], now, now,
-                        ),
-                    )
-                    self.db.upsert_fts(conn, paper_id, "paper", title, f"{venue_raw} {abstract}", f"{vmeta['venue_type']} ccf:{vmeta['ccf_rank']} {fulltext_status}")
-                    ins += 1
-            return {"fetched": len(works), "inserted": ins, "updated": 0, "dedup": dup, "conflicts": 0, "cursor_after": {"last_at": utc_now()}}
+                    works = (data.get("message") or {}).get("items", [])
+                    fetched += len(works)
+                    with self.db.tx() as conn:
+                        for w in works:
+                            doi = (w.get("DOI") or "").strip()
+                            titles = w.get("title") or []
+                            title = re.sub(r"\s+", " ", (titles[0] if titles else "")).strip()
+                            if not doi or not title:
+                                continue
+                            containers = w.get("container-title") or []
+                            venue_raw = containers[0] if containers else ""
+                            vmeta = classify_venue(venue_raw)
+                            # Strictly keep only verified CCF-A/B top venues
+                            if vmeta.get("ccf_rank") not in ("A", "B"):
+                                skipped_noise += 1
+                                continue
+                            abstract = re.sub(r"<[^>]+>", " ", w.get("abstract") or "").strip()
+                            if not is_security_relevant_paper(title, abstract, vmeta):
+                                skipped_noise += 1
+                                continue
+                            paper_id = f"doi:{doi.lower()}"
+                            if conn.execute("SELECT 1 FROM papers WHERE paper_id=?", (paper_id,)).fetchone():
+                                dup += 1
+                                continue
+                            authors = [
+                                f"{a.get('given', '')} {a.get('family', '')}".strip()
+                                for a in (w.get("author") or [])[:10]
+                            ]
+                            rel_score = score_paper_relevance(title, abstract, vmeta, has_code=False)
+                            parts = ((w.get("published") or {}).get("date-parts") or [[2025]])[0]
+                            pub_date = "-".join(str(x).zfill(2) for x in parts)
+                            src_url = w.get("URL") or f"https://doi.org/{doi}"
+                            fulltext_status = "abstract_only" if abstract else "metadata_only"
+                            now = utc_now()
+                            self._save_raw(conn, "top_venues_index", "paper", doi, {"doi": doi, "title": title, "venue": venue_raw, "abstract": abstract}, src_url, pub_date)
+                            conn.execute(
+                                """INSERT INTO papers(
+                                     paper_id, doi, title, authors_json, published_at, venue, venue_type,
+                                     ccf_rank, core_rank, research_area, abstract, fulltext_status, source_url,
+                                     relevance_score, quality_tier, lifecycle_state, created_at, updated_at
+                                   ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'raw_ingested', ?, ?)""",
+                                (
+                                    paper_id, doi, title, json.dumps(authors, ensure_ascii=False), pub_date,
+                                    vmeta["venue"], vmeta["venue_type"], vmeta["ccf_rank"], vmeta["core_rank"],
+                                    vmeta.get("area", "security"), abstract, fulltext_status, src_url, rel_score,
+                                    vmeta["quality_tier"], now, now,
+                                ),
+                            )
+                            self.db.upsert_fts(conn, paper_id, "paper", title, f"{venue_raw} {abstract}", f"{vmeta['venue_type']} ccf:{vmeta['ccf_rank']} {fulltext_status}")
+                            ins += 1
+            return {"fetched": fetched, "inserted": ins, "updated": 0, "dedup": dup, "conflicts": 0, "cursor_after": {"last_at": utc_now(), "skipped_noise": skipped_noise}}
 
         return self._run_sync("top_venues_index", "incremental", worker)
+
+    def sync_openalex_venues(self, limit: int = 40) -> dict:
+        """Fetch top security venues (USENIX Security, IEEE S&P, ACM CCS, NDSS) with full abstracts via OpenAlex source IDs."""
+        venue_targets = [
+            ("USENIX Security Symposium", "USENIX Security"),
+            ("IEEE Symposium on Security and Privacy", "IEEE Symposium on Security and Privacy"),
+            ("ACM CCS", "ACM SIGSAC Conference on Computer and Communications Security"),
+            ("NDSS", "Network and Distributed System Security Symposium"),
+        ]
+        per_v = max(6, limit // len(venue_targets) + 2)
+
+        def worker(cursor: dict) -> dict:
+            fetched = ins = upd = dup = skipped_noise = 0
+            resolved_sources: list[tuple[str, str]] = []
+            with _http_client(timeout=30.0) as client:
+                for canonical, qname in venue_targets:
+                    try:
+                        sdata = _request_with_retry(
+                            client, "GET", "https://api.openalex.org/sources",
+                            params={"search": qname, "per-page": 3}, retries=2,
+                        ).json()
+                        for s in sdata.get("results") or []:
+                            sname = s.get("display_name") or ""
+                            if classify_venue(sname).get("ccf_rank") in ("A", "B"):
+                                sid = (s.get("id") or "").rsplit("/", 1)[-1]
+                                if sid:
+                                    resolved_sources.append((canonical, sid))
+                                    break
+                    except Exception:
+                        continue
+
+                for canonical, sid in resolved_sources:
+                    params = {
+                        "filter": f"primary_location.source.id:{sid},from_publication_date:2024-01-01,has_abstract:true",
+                        "per-page": per_v,
+                        "sort": "publication_date:desc",
+                    }
+                    try:
+                        data = _request_with_retry(client, "GET", "https://api.openalex.org/works", params=params).json()
+                    except Exception:
+                        continue
+                    works = data.get("results") or []
+                    fetched += len(works)
+                    vmeta = classify_venue(canonical)
+                    with self.db.tx() as conn:
+                        for w in works:
+                            title = re.sub(r"\s+", " ", (w.get("display_name") or w.get("title") or "")).strip()
+                            if not title:
+                                continue
+                            abstract = _reconstruct_openalex_abstract(w.get("abstract_inverted_index"))
+                            if not abstract:
+                                skipped_noise += 1
+                                continue
+                            raw_doi = (w.get("doi") or "").replace("https://doi.org/", "").strip()
+                            oa_id = (w.get("id") or "").rsplit("/", 1)[-1]
+                            paper_id = f"doi:{raw_doi.lower()}" if raw_doi else f"openalex:{oa_id.lower()}"
+                            oa_url = ((w.get("open_access") or {}).get("oa_url") or "")
+                            arxiv_m = re.search(r"arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})", oa_url)
+                            arxiv_id = arxiv_m.group(1) if arxiv_m else None
+                            existing = conn.execute("SELECT paper_id, abstract FROM papers WHERE paper_id=?", (paper_id,)).fetchone()
+                            if existing:
+                                if not (existing["abstract"] or "").strip() and abstract:
+                                    conn.execute(
+                                        "UPDATE papers SET abstract=?, fulltext_status=CASE WHEN fulltext_status='metadata_only' THEN 'abstract_only' ELSE fulltext_status END, arxiv_id=COALESCE(arxiv_id, ?), updated_at=? WHERE paper_id=?",
+                                        (abstract, arxiv_id, utc_now(), paper_id),
+                                    )
+                                    self.db.upsert_fts(conn, paper_id, "paper", title, f"{vmeta['venue']} {abstract}", f"{vmeta['venue_type']} ccf:{vmeta['ccf_rank']} abstract_only")
+                                    upd += 1
+                                else:
+                                    dup += 1
+                                continue
+                            authors = [
+                                ((a.get("author") or {}).get("display_name") or "").strip()
+                                for a in (w.get("authorships") or [])[:10]
+                            ]
+                            authors = [a for a in authors if a]
+                            pub_date = w.get("publication_date") or str(w.get("publication_year") or "2025")
+                            src_url = oa_url or (f"https://doi.org/{raw_doi}" if raw_doi else w.get("id", ""))
+                            rel_score = score_paper_relevance(title, abstract, vmeta, has_code=False)
+                            now = utc_now()
+                            self._save_raw(conn, "openalex_venues", "paper", raw_doi or oa_id, {"doi": raw_doi, "openalex_id": oa_id, "title": title, "venue": canonical, "abstract": abstract, "cited_by_count": w.get("cited_by_count", 0)}, src_url, pub_date)
+                            conn.execute(
+                                """INSERT INTO papers(
+                                     paper_id, arxiv_id, doi, title, authors_json, published_at, venue, venue_type,
+                                     ccf_rank, core_rank, research_area, abstract, fulltext_status, source_url,
+                                     relevance_score, quality_tier, lifecycle_state, created_at, updated_at
+                                   ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'abstract_only', ?, ?, ?, 'raw_ingested', ?, ?)""",
+                                (
+                                    paper_id, arxiv_id, raw_doi or None, title, json.dumps(authors, ensure_ascii=False), pub_date,
+                                    vmeta["venue"], vmeta["venue_type"], vmeta["ccf_rank"], vmeta["core_rank"],
+                                    vmeta.get("area", "security"), abstract, src_url, rel_score,
+                                    vmeta["quality_tier"], now, now,
+                                ),
+                            )
+                            self.db.upsert_fts(conn, paper_id, "paper", title, f"{vmeta['venue']} {abstract}", f"{vmeta['venue_type']} ccf:{vmeta['ccf_rank']} abstract_only")
+                            ins += 1
+            return {"fetched": fetched, "inserted": ins, "updated": upd, "dedup": dup, "conflicts": 0, "cursor_after": {"last_at": utc_now(), "resolved_sources": resolved_sources, "skipped_noise": skipped_noise}}
+
+        return self._run_sync("openalex_venues", "incremental", worker)
+
+    def backfill_paper_abstracts(self, limit: int = 50) -> dict:
+        """Backfill missing abstracts & arXiv IDs on DOI papers using OpenAlex batch DOI lookup."""
+        with self.db.tx() as conn:
+            rows = conn.execute(
+                "SELECT paper_id, doi, title, venue, venue_type, ccf_rank FROM papers WHERE doi IS NOT NULL AND (abstract IS NULL OR trim(abstract)='') LIMIT ?",
+                (limit,),
+            ).fetchall()
+        if not rows:
+            return {"checked": 0, "backfilled": 0, "arxiv_linked": 0}
+        backfilled = arxiv_linked = 0
+        with _http_client(timeout=30.0) as client:
+            for i in range(0, len(rows), 20):
+                chunk = rows[i:i + 20]
+                doi_filter = "|".join(f"https://doi.org/{r['doi']}" for r in chunk)
+                try:
+                    data = _request_with_retry(
+                        client, "GET", "https://api.openalex.org/works",
+                        params={"filter": f"doi:{doi_filter}", "per-page": 25},
+                    ).json()
+                except Exception:
+                    continue
+                by_doi = {}
+                for w in data.get("results") or []:
+                    d = (w.get("doi") or "").replace("https://doi.org/", "").lower().strip()
+                    if d:
+                        by_doi[d] = w
+                with self.db.tx() as conn:
+                    for r in chunk:
+                        w = by_doi.get((r["doi"] or "").lower().strip())
+                        if not w:
+                            continue
+                        abstract = _reconstruct_openalex_abstract(w.get("abstract_inverted_index"))
+                        oa_url = ((w.get("open_access") or {}).get("oa_url") or "")
+                        arxiv_m = re.search(r"arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})", oa_url)
+                        arxiv_id = arxiv_m.group(1) if arxiv_m else None
+                        if abstract or arxiv_id:
+                            vmeta = classify_venue(r["venue"] or "")
+                            new_score = score_paper_relevance(r["title"], abstract, vmeta, has_code=False)
+                            conn.execute(
+                                """UPDATE papers SET
+                                     abstract=CASE WHEN ? != '' THEN ? ELSE abstract END,
+                                     fulltext_status=CASE WHEN ? != '' AND fulltext_status='metadata_only' THEN 'abstract_only' ELSE fulltext_status END,
+                                     arxiv_id=COALESCE(arxiv_id, ?),
+                                     relevance_score=MAX(relevance_score, ?),
+                                     updated_at=?
+                                   WHERE paper_id=?""",
+                                (abstract, abstract, abstract, arxiv_id, new_score, utc_now(), r["paper_id"]),
+                            )
+                            if abstract:
+                                self.db.upsert_fts(conn, r["paper_id"], "paper", r["title"], f"{r['venue']} {abstract}", f"{r['venue_type']} ccf:{r['ccf_rank']} abstract_only")
+                                backfilled += 1
+                            if arxiv_id:
+                                arxiv_linked += 1
+        return {"checked": len(rows), "backfilled": backfilled, "arxiv_linked": arxiv_linked}
+
+    def sync_silent_fixes(self, repos: list[str] | None = None, per_repo: int = 15) -> dict:
+        """Monitor core OSS repos for security-semantic commits without CVE IDs (Silent Fix Radar)."""
+        targets = repos or [
+            "django/django",
+            "fastapi/fastapi",
+            "vercel/next.js",
+            "spring-projects/spring-security",
+            "modelcontextprotocol/python-sdk",
+        ]
+
+        def worker(cursor: dict) -> dict:
+            headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+            tok = _get_github_token()
+            if tok:
+                headers["Authorization"] = f"Bearer {tok}"
+            fetched = ins = dup = 0
+            with _http_client(timeout=25.0) as client:
+                for repo in targets:
+                    try:
+                        commits = _request_with_retry(
+                            client, "GET", f"https://api.github.com/repos/{repo}/commits",
+                            params={"per_page": per_repo}, headers=headers, retries=1,
+                        ).json()
+                    except Exception:
+                        continue
+                    if not isinstance(commits, list):
+                        continue
+                    fetched += len(commits)
+                    with self.db.tx() as conn:
+                        for c in commits:
+                            sha = c.get("sha", "")
+                            raw_msg = ((c.get("commit") or {}).get("message") or "").strip()
+                            from sec_research.security.sanitizer import sanitize_untrusted_text
+                            san_msg = sanitize_untrusted_text(raw_msg, max_len=2000)
+                            msg = san_msg["text"]
+                            first_line = msg.splitlines()[0] if msg else ""
+                            if not sha or not SILENT_FIX_RE.search(first_line):
+                                continue
+                            if CVE_RE.search(msg):
+                                continue  # Already has CVE, not a silent fix
+                            patch_id = f"silent:{repo.replace('/', '_')}:{sha[:12]}"
+                            if conn.execute("SELECT 1 FROM patches WHERE patch_id=?", (patch_id,)).fetchone():
+                                dup += 1
+                                continue
+                            commit_url = c.get("html_url") or f"https://github.com/{repo}/commit/{sha}"
+                            authored = ((c.get("commit") or {}).get("author") or {}).get("date")
+                            self._save_raw(conn, "silent_fixes", "patch", f"{repo}_{sha[:12]}", {"repo": repo, "sha": sha, "message": msg, "url": commit_url}, commit_url, authored)
+                            now = utc_now()
+                            conn.execute(
+                                """INSERT INTO patches(
+                                     patch_id, vuln_id, repo_full_name, commit_sha, commit_url, commit_message,
+                                     authored_at, diff_path, changed_files_json, added_constraints_json,
+                                     added_tests_json, disclosed_facts_json, lifecycle_state, created_at, updated_at
+                                   ) VALUES(?, NULL, ?, ?, ?, ?, ?, '', '[]', '[]', '[]', ?, 'raw_ingested', ?, ?)""",
+                                (
+                                    patch_id, repo, sha, commit_url, msg[:1000], authored,
+                                    json.dumps({"silent_fix_candidate": True, "matched_headline": first_line[:200], "prompt_injection_flagged": san_msg["flagged"]}, ensure_ascii=False),
+                                    now, now,
+                                ),
+                            )
+                            self.db.upsert_fts(conn, patch_id, "patch", f"[SILENT-FIX] {repo} {first_line[:100]}", msg, "silent_fix_candidate")
+                            ins += 1
+            return {"fetched": fetched, "inserted": ins, "updated": 0, "dedup": dup, "conflicts": 0, "cursor_after": {"repos": len(targets), "at": utc_now()}}
+
+        return self._run_sync("silent_fixes", "incremental", worker)
 
     def sync_all(self, quick: bool = True) -> list[dict]:
         """Run incremental sync across all registered P0 + P1 sources."""

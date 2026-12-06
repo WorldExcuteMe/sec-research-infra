@@ -2,7 +2,7 @@
 
 **AI Security Research Infrastructure 2.0** — 以现代网络安全研究为核心、持续安全情报为知识源、漏洞根因与补丁安全不变量为研究基础、假设驱动实验与独立验证为执行方式、Benchmark 驱动持续进化的本地 AI 安全研究基础设施。
 
-> Built natively on **Web DeepSeek Harness (`http://127.0.0.1:3080/`) + DeepSeek 4.1 Flash**, integrating a **27-tool MCP Server** (`mcp__sec_research__*`), a **5-Level / 35-Skill** taxonomy (`.dsh/skills/`), a **15-module Hybrid Research Knowledge Base**, **Research Frontier Engine 1.0** (Prior Art / Contradiction Mining / Cross-domain Synthesis / Counterfactual / QD Novelty / Negative Knowledge / Pareto Gap / Patch Lineage / A-B-C Benchmark), a **Programmatic Scope Guard Gateway**, and a lightweight **9-View Research Dashboard**.
+> **Universal Multi-Agent Security Research Infrastructure 2.1** — Works out-of-the-box with **Gemini CLI, Claude Code, Codex CLI, Cursor, Antigravity, Web DSH, and any terminal/MCP Agent**. Integrates a **33-tool cross-platform MCP Server** (`scripts/run_mcp.py`), a **5-Level / 35-Skill** taxonomy synced across `.agents/` `.gemini/` `.claude/` `.dsh/`, a **15-module Hybrid Research Knowledge Base**, **Research Frontier Engine 1.0** (Prior Art / Contradiction Mining / Cross-domain Synthesis / Counterfactual / QD Novelty / Negative Knowledge / Pareto Gap / Patch Lineage / A-B-C Benchmark), a **Programmatic Scope Guard Gateway**, and a lightweight **9-View Research Dashboard**.
 
 ---
 
@@ -129,22 +129,16 @@ py -3 -B -m unittest discover -s tools/tests
 py -3 -B tools/review_eval.py
 ```
 
-### 4. Web DeepSeek Harness (`http://127.0.0.1:3080/`) 集成
+#### 4. 多 Agent 开箱即用接入（Gemini CLI / Claude Code / Codex / Cursor / Web DSH）
 
-在 `~/.dsh/profiles/web/cordis.patch.yml` 中挂载原生 MCP 客户端，即可在 Web DSH 中直接调用全部 18 个 `mcp__sec_research__*` 工具，并自动加载 `AGENTS.md` 与 `.dsh/skills/`：
+本工作区已内置跨平台 MCP 启动器（`scripts/run_mcp.py`）、通用指令文件与 4 套自动同步的 Skills 目录，任何 Agent 进入根目录即可直接调用全部 33 个 MCP 工具、知识库、工作流与 35 个 Skills：
 
-```yaml
-- insert:
-    - id: mcp-sec-research
-      name: '@deepseek-ai/dsh-mcp-client'
-      config:
-        serverName: sec_research
-        transport: stdio
-        command: '<WORKSPACE>\.venv\Scripts\python.exe'
-        args: ['-m', 'mcp_server.sec_research_mcp']
-        cwd: '<WORKSPACE>'
-        toolCallTimeoutMs: 60000
-```
+- **Gemini CLI**：自动读取 `GEMINI.md` + `.gemini/settings.json` + `.gemini/skills/`（进入目录运行 `gemini`，输入 `/mcp list` 即可确认连接）。
+- **Claude Code**：自动读取 `CLAUDE.md` + `.mcp.json` + `.claude/skills/`。
+- **Cursor / Antigravity / VS Code**：自动读取 `.cursor/rules/sec-research.mdc` + `.cursor/mcp.json` / `.mcp.json`。
+- **OpenAI Codex CLI**：自动读取 `AGENTS.md` + `.agents/skills/`，MCP 片段见 `config/agents/codex-mcp.toml`。
+- **Web DeepSeek Harness（向后兼容）**：自动读取 `AGENTS.md` + `.dsh/skills/`，MCP 片段见 `config/agents/dsh-cordis.patch.yml`。
+- **一键校验与刷新**：在任意新机器/新环境运行 `python -m sec_research.cli agent-bootstrap` 即可同步全部多 Agent Skills 并校验环境就绪状态。
 
 ---
 

@@ -2,7 +2,8 @@
 name: task-recovery
 description: Resume interrupted multi-stage research tasks cleanly using persisted
   DB state, sync cursors, and hypothesis checkpoints.
-whenToUse: After timeouts, rate-limit pauses, circuit breaker trips, or new DSH sessions.
+whenToUse: After timeouts, rate-limit pauses, circuit breaker trips, or new agent
+  sessions.
 metadata:
   level: 1
   category: Core

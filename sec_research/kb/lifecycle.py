@@ -127,3 +127,83 @@ class KnowledgeLifecycleManager:
                 (status,),
             ).fetchall()
         return [dict(r) for r in rows]
+
+
+class CrossVerifier:
+    """Automated multi-source corroboration & promotion gate (candidate_staged -> reviewed -> approved_prod)."""
+
+    def __init__(self, db: ResearchDB | None = None):
+        self.db = db or ResearchDB()
+        self.lifecycle = KnowledgeLifecycleManager(self.db)
+
+    def run_cross_verification(self) -> dict:
+        promoted = {"vulnerability": 0, "paper": 0, "invariant": 0, "pattern": 0, "method": 0}
+        held = {"vulnerability": 0, "paper": 0, "invariant": 0, "pattern": 0, "method": 0}
+
+        with self.db.tx() as conn:
+            vulns = conn.execute(
+                """SELECT v.vuln_id, v.is_kev, v.epss_score, v.cvss_score, v.lifecycle_state,
+                          (SELECT COUNT(*) FROM patches p WHERE p.vuln_id=v.vuln_id) AS patch_cnt,
+                          (SELECT COUNT(*) FROM vuln_cwes c WHERE c.vuln_id=v.vuln_id) AS cwe_cnt
+                   FROM vulnerabilities v WHERE v.lifecycle_state='candidate_staged'"""
+            ).fetchall()
+            papers = conn.execute(
+                "SELECT paper_id, ccf_rank, fulltext_status, relevance_score, abstract FROM papers WHERE lifecycle_state='candidate_staged'"
+            ).fetchall()
+            invs = conn.execute(
+                "SELECT invariant_id, confidence, source_entity_id FROM security_invariants WHERE lifecycle_state='candidate_staged'"
+            ).fetchall()
+            pats = conn.execute(
+                "SELECT pattern_id, related_cves_json FROM vulnerability_patterns WHERE lifecycle_state='candidate_staged'"
+            ).fetchall()
+            methods = conn.execute(
+                """SELECT m.method_id, p.ccf_rank, p.fulltext_status, p.relevance_score
+                   FROM research_methods m LEFT JOIN papers p ON m.source_paper_id=p.paper_id
+                   WHERE m.lifecycle_state='candidate_staged'"""
+            ).fetchall()
+
+        def _promote(etype: str, eid: str, reason: str) -> bool:
+            try:
+                self.lifecycle.transition(etype, eid, "reviewed", actor="cross_verifier", reason=reason)
+                self.lifecycle.transition(etype, eid, "approved_prod", actor="cross_verifier", reason=reason)
+                promoted[etype] += 1
+                return True
+            except Exception:
+                held[etype] += 1
+                return False
+
+        for v in vulns:
+            corroborated = (v["patch_cnt"] > 0) or (v["is_kev"] == 1 and (v["cwe_cnt"] > 0 or (v["epss_score"] or 0) >= 0.05))
+            if corroborated:
+                _promote("vulnerability", v["vuln_id"], f"Corroborated (patch_cnt={v['patch_cnt']}, kev={v['is_kev']}, cwe_cnt={v['cwe_cnt']})")
+            else:
+                held["vulnerability"] += 1
+
+        for p in papers:
+            has_abs = bool((p["abstract"] or "").strip())
+            corroborated = (p["ccf_rank"] in ("A", "B") and has_abs) or (p["fulltext_status"] == "fulltext_analyzed" and (p["relevance_score"] or 0) >= 35.0)
+            if corroborated:
+                _promote("paper", p["paper_id"], f"Corroborated (ccf={p['ccf_rank']}, fulltext={p['fulltext_status']}, rel={p['relevance_score']})")
+            else:
+                held["paper"] += 1
+
+        for inv in invs:
+            if (inv["confidence"] or 0) >= 0.75:
+                _promote("invariant", inv["invariant_id"], f"High-confidence corroborated invariant ({inv['confidence']})")
+            else:
+                held["invariant"] += 1
+
+        for pat in pats:
+            cves = json.loads(pat["related_cves_json"] or "[]")
+            if len(cves) >= 1:
+                _promote("pattern", pat["pattern_id"], f"Case-backed pattern ({len(cves)} CVE references)")
+            else:
+                held["pattern"] += 1
+
+        for m in methods:
+            if (m["ccf_rank"] in ("A", "B")) or (m["fulltext_status"] == "fulltext_analyzed"):
+                _promote("method", m["method_id"], f"Backed by {m['ccf_rank']} / {m['fulltext_status']} paper")
+            else:
+                held["method"] += 1
+
+        return {"promoted_to_approved_prod": promoted, "held_in_candidate_staged": held}

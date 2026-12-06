@@ -190,3 +190,78 @@ class ResearchRadarGenerator:
         out_path = self.out_dir / f"monthly-paradigm-{stamp}.md"
         out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return {"period": "monthly", "path": str(out_path), "counts": {k: len(v) for k, v in snap.items()}}
+
+    def generate_delta_radar(self) -> dict:
+        """Generate a focused Differential Delta Radar highlighting high-EPSS CVEs, KEVs, CCF-A/B papers, Silent Fixes, and Semgrep rules."""
+        from datetime import datetime, timezone
+        today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        with self.db.tx() as conn:
+            high_epss = [dict(r) for r in conn.execute(
+                "SELECT vuln_id, title, severity, is_kev, epss_score, cvss_score, lifecycle_state FROM vulnerabilities WHERE is_kev=1 OR epss_score >= 0.1 ORDER BY is_kev DESC, epss_score DESC LIMIT 15"
+            ).fetchall()]
+            top_papers = [dict(r) for r in conn.execute(
+                "SELECT paper_id, title, venue, ccf_rank, fulltext_status, relevance_score, lifecycle_state FROM papers WHERE ccf_rank IN ('A','B') OR fulltext_status='fulltext_analyzed' ORDER BY fulltext_status='fulltext_analyzed' DESC, relevance_score DESC LIMIT 15"
+            ).fetchall()]
+            silent_fixes = [dict(r) for r in conn.execute(
+                "SELECT patch_id, repo_full_name, commit_sha, commit_url, commit_message, authored_at FROM patches WHERE patch_id LIKE 'silent:%' ORDER BY created_at DESC LIMIT 15"
+            ).fetchall()]
+            approved_counts = {
+                "vulns_approved": conn.execute("SELECT COUNT(*) FROM vulnerabilities WHERE lifecycle_state='approved_prod'").fetchone()[0],
+                "papers_approved": conn.execute("SELECT COUNT(*) FROM papers WHERE lifecycle_state='approved_prod'").fetchone()[0],
+                "invariants_approved": conn.execute("SELECT COUNT(*) FROM security_invariants WHERE lifecycle_state='approved_prod'").fetchone()[0],
+                "methods_approved": conn.execute("SELECT COUNT(*) FROM research_methods WHERE lifecycle_state='approved_prod'").fetchone()[0],
+            }
+        semgrep_dir = MODULE_DIRS["vulnerability_patterns"] / "semgrep_templates"
+        semgrep_rules = sorted(p.name for p in semgrep_dir.glob("*.yaml")) if semgrep_dir.exists() else []
+        fixture_dir = MODULE_DIRS["experiment_records"] / "lab_fixtures"
+        lab_fixtures = sorted(p.name for p in fixture_dir.glob("fixture_*.py")) if fixture_dir.exists() else []
+
+        lines = [
+            f"# Differential Security Intelligence Delta Radar ({today})",
+            "",
+            "## 1. Production Knowledge Gate Summary (`approved_prod`)",
+            f"- Approved Vulnerabilities: **{approved_counts['vulns_approved']}**",
+            f"- Approved Papers: **{approved_counts['papers_approved']}**",
+            f"- Approved Security Invariants: **{approved_counts['invariants_approved']}**",
+            f"- Approved Research Methods: **{approved_counts['methods_approved']}**",
+            f"- Generated Semgrep Variant Rules: **{len(semgrep_rules)}**",
+            f"- Generated Local-Lab Paper Fixtures: **{len(lab_fixtures)}**",
+            "",
+            "## 2. Priority Active Threats (CISA KEV & High EPSS >= 0.10)",
+        ]
+        for v in high_epss:
+            kev_tag = "[KEV] " if v["is_kev"] else ""
+            epss_s = f"EPSS={v['epss_score']:.3f}" if v["epss_score"] is not None else "EPSS=N/A"
+            lines.append(f"- **{v['vuln_id']}** {kev_tag}({v['severity']}, {epss_s}, `{v['lifecycle_state']}`): {(v['title'] or '')[:110]}")
+
+        lines.extend(["", "## 3. Silent Security Fix Candidates (OSS Commits Without CVE)"])
+        if silent_fixes:
+            for sf in silent_fixes:
+                hl = (sf["commit_message"] or "").splitlines()[0][:110]
+                lines.append(f"- **{sf['repo_full_name']}** (`{sf['commit_sha'][:10]}`): {hl} — {sf['commit_url']}")
+        else:
+            lines.append("- None detected in this sync window.")
+
+        lines.extend(["", "## 4. High-Priority Academic Signals (CCF-A/B & Fulltext PDF Analyzed)"])
+        for p in top_papers:
+            lines.append(f"- **{p['paper_id']}** [{p['venue']} / CCF-{p['ccf_rank']} / `{p['fulltext_status']}` / rel={p['relevance_score']}]: {p['title'][:110]}")
+
+        lines.extend(["", "## 5. Executable Variant Rules & Lab Fixtures"])
+        for rname in semgrep_rules[:10]:
+            lines.append(f"- Semgrep Rule: `{rname}`")
+        for fname in lab_fixtures[:10]:
+            lines.append(f"- Lab Fixture: `{fname}`")
+
+        radar_dir = MODULE_DIRS["research_memory"] / "radar"
+        radar_dir.mkdir(parents=True, exist_ok=True)
+        out_path = radar_dir / f"delta-radar-{today}.md"
+        out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return {
+            "path": str(out_path),
+            "high_epss_count": len(high_epss),
+            "silent_fixes_count": len(silent_fixes),
+            "top_papers_count": len(top_papers),
+            "semgrep_rules_count": len(semgrep_rules),
+            "lab_fixtures_count": len(lab_fixtures),
+            "approved_counts": approved_counts,
+        }

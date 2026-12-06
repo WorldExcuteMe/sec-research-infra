@@ -269,6 +269,18 @@ def frontier_scan_oss_repo(repo_dir: str, max_files: int = 80) -> str:
 
 
 @mcp.tool()
+def frontier_scan_fresh_prs(
+    target: str,
+    since_days: int = 14,
+    limit: int = 20,
+    min_score: float = 2.0,
+) -> str:
+    """Fresh-PR Zero-Day-Delta Scanner: rank 0-14 day PRs/commits by time-decay freshness, security boundaries, and incomplete-fix sibling signals."""
+    from sec_research.frontier.fresh_pr_scanner import FreshPRZeroDayDeltaScanner
+    return _ok(FreshPRZeroDayDeltaScanner(_db).scan(target, since_days=since_days, limit=limit, min_score=min_score))
+
+
+@mcp.tool()
 def frontier_ingest_github_evolution(repo_full_name: str, limit: int = 5) -> str:
     """Ingest recent commit evolution of a GitHub open-source repository via `gh` CLI (sanitized untrusted data)."""
     from sec_research.frontier.non_sec_intel import NonSecurityKnowledgeIngestor

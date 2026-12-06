@@ -22,6 +22,11 @@ def main(argv: list[str] | None = None) -> int:
     p_fr = sub.add_parser("frontier")
     p_fr.add_argument("--area", default="API Security")
     p_fr.add_argument("--context", default="Modern Multi-Tenant API / OSS Backend")
+    p_fp = sub.add_parser("fresh-prs")
+    p_fp.add_argument("target", help="Local git repo path or GitHub owner/repo")
+    p_fp.add_argument("--days", type=int, default=14)
+    p_fp.add_argument("--limit", type=int, default=20)
+    p_fp.add_argument("--min-score", type=float, default=2.0)
     p_abc = sub.add_parser("abc-benchmark")
     p_abc.add_argument("--rounds", type=int, default=2)
     sub.add_parser("health")
@@ -70,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "frontier":
         from sec_research.frontier.hypothesis_engine import FrontierHypothesisEngine
         print(json.dumps(FrontierHypothesisEngine(db).run_frontier_discovery(args.area, args.context), indent=2, ensure_ascii=False))
+    elif args.cmd == "fresh-prs":
+        from sec_research.frontier.fresh_pr_scanner import FreshPRZeroDayDeltaScanner
+        print(json.dumps(FreshPRZeroDayDeltaScanner(db).scan(args.target, since_days=args.days, limit=args.limit, min_score=args.min_score), indent=2, ensure_ascii=False))
     elif args.cmd == "abc-benchmark":
         from sec_research.frontier.abc_benchmark import run_abc_benchmark
         print(json.dumps(run_abc_benchmark(db, rounds=args.rounds), indent=2, ensure_ascii=False))

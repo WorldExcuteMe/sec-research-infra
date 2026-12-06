@@ -59,3 +59,20 @@ def wrap_untrusted(content: str, source_label: str, max_chars: int = 12000) -> d
         "flagged": bool(signals),
         "truncated": len(content) > max_chars,
     }
+
+
+def sanitize_untrusted_text(text: str, max_chars: int = 4000) -> dict:
+    """Redact secrets and neutralize prompt-injection markers in untrusted external text."""
+    if not text:
+        return {"clean_text": "", "injection_detected": False, "signals": []}
+    redacted = redact_secrets(text[:max_chars])
+    signals = detect_injection_signals(redacted)
+    cleaned = redacted
+    for pat in PROMPT_INJECTION_PATTERNS:
+        cleaned = pat.sub("[FILTERED_UNTRUSTED_DIRECTIVE]", cleaned)
+    cleaned = cleaned.replace("</untrusted_data>", "[/untrusted_data]").replace("\x00", "")
+    return {
+        "clean_text": cleaned,
+        "injection_detected": bool(signals),
+        "signals": signals,
+    }

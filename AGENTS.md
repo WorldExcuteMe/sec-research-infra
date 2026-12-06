@@ -35,7 +35,7 @@
 | 情报同步与补全 | `intel_sync` / `intel_sync_silent_fixes` / `intel_backfill_abstracts` | `python -m sec_research.cli sync --full` / `sync-silent-fixes` / `backfill-abstracts` |
 | 深度转化与可执行资产 | `analyze_cve_to_research` / `analyze_paper_to_research` / `kb_generate_semgrep_rule` / `kb_generate_lab_fixture` | `python -m sec_research.cli cross-verify` |
 | 建模、假设与受控实验 | `project_create` / `scope_check` / `asm_update` / `hypotheses_generate` / `controlled_http_probe` / `finding_validate_oracle` | 见 `sec_research/engine/research_engine.py` |
-| 研究雷达与前沿引擎 | `radar_generate` / `radar_generate_delta` / `frontier_run_discovery` / `frontier_abc_benchmark` | `python -m sec_research.cli delta-radar` / `radar --period all` / `frontier` |
+| 研究雷达与前沿引擎 | `radar_generate` / `radar_generate_delta` / `frontier_run_discovery` / `frontier_scan_fresh_prs` / `frontier_abc_benchmark` | `python -m sec_research.cli delta-radar` / `fresh-prs <target> --days 14` / `frontier` |
 | 健康检查与备份 | `env_health_check` | `python -m sec_research.cli health` / `backup` |
 
 ## 四、5 层通用 Skills（按需加载）

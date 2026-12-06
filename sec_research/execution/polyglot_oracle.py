@@ -469,22 +469,37 @@ class IsolatedTestOracle:
         if persist_evidence and self.db and project_id:
             ev_id = f"ev-{sha256_hex[:20]}"
             now = utc_now()
+            req_raw = json.dumps(
+                {"runner": runner, "repo_path": str(cwd), "test_args": test_args, "finding_id": finding_id},
+                sort_keys=True,
+                ensure_ascii=False,
+            )
+            resp_raw = clean_stdout[-8000:] + ("\n--- STDERR ---\n" + clean_stderr[-2000:] if clean_stderr else "")
+            req_sha = hashlib.sha256(req_raw.encode("utf-8")).hexdigest()
+            resp_sha = hashlib.sha256(resp_raw.encode("utf-8")).hexdigest()
             with self.db.tx() as conn:
                 conn.execute(
-                    """INSERT OR REPLACE INTO evidence(
-                         evidence_id, project_id, finding_id, kind, sha256,
-                         request_raw, response_raw, metadata_json, created_at
-                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    """INSERT OR REPLACE INTO evidence_records(
+                         ev_id, project_id, sha256, request_sha256, response_sha256,
+                         identity_context, resource_owner, state_delta, file_dir, note,
+                         integrity_verified, created_at, provenance, attested_tx_count, host_tx_sha256
+                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
                         ev_id,
                         project_id,
-                        finding_id,
-                        f"isolated_test_oracle:{runner}",
                         sha256_hex,
-                        json.dumps({"runner": runner, "repo_path": str(cwd), "test_args": test_args}, ensure_ascii=False),
-                        clean_stdout[-8000:] + ("\n--- STDERR ---\n" + clean_stderr[-2000:] if clean_stderr else ""),
-                        json.dumps({"label": label, "exit_code": proc.returncode, "passed": proc.returncode == 0, "duration_ms": duration_ms}, ensure_ascii=False),
+                        req_sha,
+                        resp_sha,
+                        f"isolated_test_oracle:{runner}",
+                        finding_id or label,
+                        f"exit_code={proc.returncode}, passed={proc.returncode == 0}, duration_ms={duration_ms}",
+                        str(cwd),
+                        f"{label} ({runner})",
+                        1,
                         now,
+                        "isolated_test_oracle",
+                        1,
+                        sha256_hex,
                     ),
                 )
             result["evidence_id"] = ev_id

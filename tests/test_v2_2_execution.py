@@ -130,9 +130,27 @@ func (p *Plugin) handleGetConversation(w http.ResponseWriter, r *http.Request) {
         with tempfile.TemporaryDirectory(prefix="sec_res_iso_test_") as td:
             tf = Path(td) / "test_mini.py"
             tf.write_text("def test_ok():\n    assert 1 + 1 == 2\n", encoding="utf-8")
-            out = oracle.run_test(repo_path=td, runner="pytest", test_args=["-q", "test_mini.py"])
+            from sec_research.engine.research_engine import ResearchEngine
+            from sec_research.storage.db import ResearchDB
+            tmp_db = ResearchDB(Path(td) / "tmp_test.db")
+            tmp_db.migrate()
+            ResearchEngine(tmp_db).create_project(
+                project_id="p1",
+                name="p1",
+                environment="local_lab",
+                scope_spec={"allowed_hosts": ["127.0.0.1"]},
+            )
+            out = IsolatedTestOracle(tmp_db).run_test(
+                repo_path=td,
+                runner="pytest",
+                test_args=["-q", "test_mini.py"],
+                project_id="p1",
+                finding_id="f1",
+                persist_evidence=True,
+            )
             self.assertTrue(out["passed"])
             self.assertEqual(len(out["sha256"]), 64)
+            self.assertTrue(out["evidence_id"].startswith("ev-"))
 
     def test_patch_sibling_expander_and_spec_auditor(self) -> None:
         with tempfile.TemporaryDirectory(prefix="sec_res_seam_test_") as td:

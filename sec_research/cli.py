@@ -27,6 +27,24 @@ def main(argv: list[str] | None = None) -> int:
     p_fp.add_argument("--days", type=int, default=14)
     p_fp.add_argument("--limit", type=int, default=20)
     p_fp.add_argument("--min-score", type=float, default=2.0)
+    p_ast = sub.add_parser("ast-matrix")
+    p_ast.add_argument("repo_path")
+    p_ast.add_argument("--subpath", default=None)
+    p_ast.add_argument("--lang", action="append", default=None)
+    p_ast.add_argument("--top", type=int, default=35)
+    p_pd = sub.add_parser("parser-diff")
+    p_pd.add_argument("--corpus", default="all")
+    p_pd.add_argument("--allowlist-regex", default=None)
+    p_pd.add_argument("--protected-prefix", default=None)
+    p_se = sub.add_parser("seam-expand")
+    p_se.add_argument("repo_path")
+    p_se.add_argument("--commit", default=None)
+    p_se.add_argument("--days", type=int, default=14)
+    p_sa = sub.add_parser("spec-audit")
+    p_sa.add_argument("repo_path")
+    p_sa.add_argument("--suite", action="append", default=None)
+    p_sa.add_argument("--subpath", default=None)
+    p_sa.add_argument("--top", type=int, default=30)
     p_abc = sub.add_parser("abc-benchmark")
     p_abc.add_argument("--rounds", type=int, default=2)
     sub.add_parser("health")
@@ -78,6 +96,20 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "fresh-prs":
         from sec_research.frontier.fresh_pr_scanner import FreshPRZeroDayDeltaScanner
         print(json.dumps(FreshPRZeroDayDeltaScanner(db).scan(args.target, since_days=args.days, limit=args.limit, min_score=args.min_score), indent=2, ensure_ascii=False))
+    elif args.cmd == "ast-matrix":
+        from sec_research.execution.ast_guard_matrix import ASTGuardMatrixAnalyzer
+        print(json.dumps(ASTGuardMatrixAnalyzer().analyze(args.repo_path, subpath=args.subpath, languages=args.lang, top_outliers=args.top), indent=2, ensure_ascii=False))
+    elif args.cmd == "parser-diff":
+        from sec_research.execution.polyglot_oracle import PolyglotParserDifferentialOracle
+        print(json.dumps(PolyglotParserDifferentialOracle().run_differential(corpus_name=args.corpus, allowlist_regex=args.allowlist_regex, protected_prefix=args.protected_prefix), indent=2, ensure_ascii=False))
+    elif args.cmd == "seam-expand":
+        from sec_research.execution.seam_miner import PatchSiblingExpander
+        exp = PatchSiblingExpander()
+        res = exp.expand_commit(args.repo_path, args.commit) if args.commit else exp.expand_fresh_security_commits(args.repo_path, since_days=args.days)
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "spec-audit":
+        from sec_research.execution.seam_miner import SpecInvariantAuditor
+        print(json.dumps(SpecInvariantAuditor().audit(args.repo_path, suites=args.suite, subpath=args.subpath, top_leads=args.top), indent=2, ensure_ascii=False))
     elif args.cmd == "abc-benchmark":
         from sec_research.frontier.abc_benchmark import run_abc_benchmark
         print(json.dumps(run_abc_benchmark(db, rounds=args.rounds), indent=2, ensure_ascii=False))

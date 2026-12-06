@@ -1,4 +1,4 @@
-# AI Security Research Infrastructure 2.1 — Universal Agent Instructions
+# AI Security Research Infrastructure 2.2 — Universal Execution-First Agent Instructions
 
 > **Universal Multi-Agent Workspace**: 本工作区面向所有主流 AI Agent（**Gemini CLI / Claude Code / Codex CLI / Cursor / Antigravity / Web DSH / 通用终端 Agent**）开箱即用。
 > 无论你通过 **MCP 工具（`sec_research`）** 还是 **本地 Shell CLI（`python -m sec_research.cli`）** 接入，都必须遵循以下统一研究工作流与安全红线。
@@ -6,9 +6,10 @@
 ## 一、核心研究定位与工作流（所有 Agent 强制遵守）
 
 1. **假设驱动、证据可复核、持续进化**：禁止从 Payload 出发盲猜漏洞。
-2. **标准五步闭环**：**先查知识 → 建应用/架构模型（ASM）→ 提带反证条件的假设 → 受控实验 → 独立验证**。
-   - 面对新目标/新架构，先检索知识库（MCP: `kb_hybrid_search` / CLI: `python -m sec_research.cli search "<query>"`，已支持中英双语安全本体扩展）。
-   - 面对应用目标，先调用 `asm_update` 建立架构、API、身份、权限矩阵、资源归属、状态机与信任边界模型。
+2. **标准五步闭环（Execution-First 优先原则）**：**新鲜提交/协议规范直连 → 结构化 AST 守卫矩阵与补丁兄弟扩散 → 建 ASM 与反证假设 → 高频可执行预言机（Parser 差分 / 隔离单测）→ 独立验证**。
+   - **优先程序执行层（`sec_research/execution/`），降级符号推演层**：面对开源目标优先跑 `frontier_scan_fresh_prs` → `exec_expand_patch_siblings` → `exec_ast_guard_matrix` → `exec_audit_spec_invariants` → `exec_parser_differential` / `exec_isolated_test_oracle`；传统 `frontier_*` 自然语言概念卡仅作辅助启发，不得替代实证控制流与运行时真值反馈。
+   - 面对新目标/新架构，检索知识库（MCP: `kb_hybrid_search` / CLI: `python -m sec_research.cli search "<query>"`，已支持中英双语安全本体扩展）。
+   - 面对应用目标，调用 `asm_update` 建立架构、API、身份、权限矩阵、资源归属、状态机与信任边界模型。
    - 每条假设必须写明：安全边界、前置条件、预期现象、**反证条件**、验证方法与请求预算。
 3. **严格区分事实、推论与假设**：
    - 未读论文全文时必须标注 `abstract_only`，禁止把摘要推论伪装为全文实验结论。
@@ -35,7 +36,8 @@
 | 情报同步与补全 | `intel_sync` / `intel_sync_silent_fixes` / `intel_backfill_abstracts` | `python -m sec_research.cli sync --full` / `sync-silent-fixes` / `backfill-abstracts` |
 | 深度转化与可执行资产 | `analyze_cve_to_research` / `analyze_paper_to_research` / `kb_generate_semgrep_rule` / `kb_generate_lab_fixture` | `python -m sec_research.cli cross-verify` |
 | 建模、假设与受控实验 | `project_create` / `scope_check` / `asm_update` / `hypotheses_generate` / `controlled_http_probe` / `finding_validate_oracle` | 见 `sec_research/engine/research_engine.py` |
-| 研究雷达与前沿引擎 | `radar_generate` / `radar_generate_delta` / `frontier_run_discovery` / `frontier_scan_fresh_prs` / `frontier_abc_benchmark` | `python -m sec_research.cli delta-radar` / `fresh-prs <target> --days 14` / `frontier` |
+| **Execution-First v2.2（首选）** | `exec_ast_guard_matrix` / `exec_parser_differential` / `exec_isolated_test_oracle` / `exec_expand_patch_siblings` / `exec_audit_spec_invariants` | `python -m sec_research.cli ast-matrix` / `parser-diff` / `seam-expand` / `spec-audit` |
+| 研究雷达与前沿引擎 | `radar_generate` / `radar_generate_delta` / `frontier_scan_fresh_prs` / `frontier_run_discovery` / `frontier_abc_benchmark` | `python -m sec_research.cli delta-radar` / `fresh-prs <target> --days 14` / `frontier` |
 | 健康检查与备份 | `env_health_check` | `python -m sec_research.cli health` / `backup` |
 
 ## 四、5 层通用 Skills（按需加载）

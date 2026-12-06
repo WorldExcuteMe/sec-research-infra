@@ -62,9 +62,10 @@ SECURITY_FIX_RE = re.compile(
 )
 
 NOISE_TITLE_RE = re.compile(
-    r"^(chore\(deps|build\(deps|deps\(|docs(\(|:)|website(\(|:)|i18n|l10n|translat|"
+    r"(^(chore\(deps|build\(deps|deps\(|docs(\(|:)|website(\(|:)|i18n|l10n|translat|"
     r"ci(\(|:)|test(\(|:)|style(\(|:)|refactor\(tests|bump |update dependency|crowdin|"
-    r"release v?\d|merge pull request #\d+ from .*/dependabot|merge pull request #\d+ from .*/renovate)",
+    r"release v?\d|merge pull request #\d+ from .*/dependabot|merge pull request #\d+ from .*/renovate)"
+    r"|:\s*bump\s+\S+\s+from\s+|help text|duration format hint|icon maintenance)",
     re.IGNORECASE,
 )
 

@@ -384,5 +384,110 @@ def radar_generate_delta() -> str:
     return _ok(ResearchRadarGenerator(_db).generate_delta_radar())
 
 
+# ── Execution-First v2.2 Engines (AST Matrix, Polyglot Oracles, Zero-Lag Seams) ─
+
+@mcp.tool()
+def exec_ast_guard_matrix(
+    repo_path: str,
+    subpath: str | None = None,
+    languages: list[str] | None = None,
+    min_peer_group_size: int = 3,
+    top_outliers: int = 35,
+) -> str:
+    """Build real AST-backed Handler × Security Guard parity matrices (Python ast, Go go/parser, Rust/TS) and surface guard outliers."""
+    from sec_research.execution.ast_guard_matrix import ASTGuardMatrixAnalyzer
+    return _ok(
+        ASTGuardMatrixAnalyzer().analyze(
+            repo_path,
+            subpath=subpath,
+            languages=languages,
+            min_peer_group_size=min_peer_group_size,
+            top_outliers=top_outliers,
+        )
+    )
+
+
+@mcp.tool()
+def exec_parser_differential(
+    corpus_name: str = "all",
+    custom_inputs: list[str] | None = None,
+    allowlist_regex: str | None = None,
+    protected_prefix: str | None = None,
+) -> str:
+    """Execute live Python × Node.js (WHATWG URL) × Go (net/url) parser differentials to expose cross-layer authority and path normalization seams."""
+    from sec_research.execution.polyglot_oracle import PolyglotParserDifferentialOracle
+    return _ok(
+        PolyglotParserDifferentialOracle().run_differential(
+            corpus_name=corpus_name,
+            custom_inputs=custom_inputs,
+            allowlist_regex=allowlist_regex,
+            protected_prefix=protected_prefix,
+        )
+    )
+
+
+@mcp.tool()
+def exec_isolated_test_oracle(
+    repo_path: str,
+    runner: str,
+    test_args: list[str],
+    timeout_sec: int = 90,
+    project_id: str | None = None,
+    finding_id: str | None = None,
+    label: str = "isolated_oracle_run",
+    persist_evidence: bool = False,
+) -> str:
+    """Run an isolated verification test (pytest, go_test, jest) safely without shell=True and produce SHA-256 content-addressed evidence."""
+    from sec_research.execution.polyglot_oracle import IsolatedTestOracle
+    return _ok(
+        IsolatedTestOracle(_db).run_test(
+            repo_path=repo_path,
+            runner=runner,
+            test_args=test_args,
+            timeout_sec=timeout_sec,
+            project_id=project_id,
+            finding_id=finding_id,
+            label=label,
+            persist_evidence=persist_evidence,
+        )
+    )
+
+
+@mcp.tool()
+def exec_expand_patch_siblings(
+    repo_path: str,
+    commit_sha: str | None = None,
+    since_days: int = 14,
+    max_commits: int = 6,
+) -> str:
+    """Extract newly added guards from a fresh security commit (or top recent security fixes) and hunt untouched sibling files missing them."""
+    from sec_research.execution.seam_miner import PatchSiblingExpander
+    expander = PatchSiblingExpander()
+    if commit_sha:
+        return _ok(expander.expand_commit(repo_path, commit_sha))
+    return _ok(expander.expand_fresh_security_commits(repo_path, since_days=since_days, max_commits=max_commits))
+
+
+@mcp.tool()
+def exec_audit_spec_invariants(
+    repo_path: str,
+    suites: list[str] | None = None,
+    subpath: str | None = None,
+    target_files: list[str] | None = None,
+    top_leads: int = 30,
+) -> str:
+    """Audit repository files or fresh PR diffs directly against executable protocol-spec invariants (RFC 9700, SAML 2.0, HTTP Proxy, Auth Flow, MCP)."""
+    from sec_research.execution.seam_miner import SpecInvariantAuditor
+    return _ok(
+        SpecInvariantAuditor().audit(
+            repo_path,
+            suites=suites,
+            subpath=subpath,
+            target_files=target_files,
+            top_leads=top_leads,
+        )
+    )
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

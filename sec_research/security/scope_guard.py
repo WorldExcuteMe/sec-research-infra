@@ -12,11 +12,13 @@ from __future__ import annotations
 import fnmatch
 import ipaddress
 import json
+import posixpath
+import re
 import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 HIGH_RISK_ACTIONS = {
@@ -39,6 +41,7 @@ class ScopeDecision:
     rule: str | None = None
     requires_approval: bool = False
     code: str = "OK"
+    normalized_url: str | None = None
 
     def as_dict(self) -> dict:
         return {
@@ -49,6 +52,7 @@ class ScopeDecision:
             "rule": self.rule,
             "requires_approval": self.requires_approval,
             "code": self.code,
+            "normalized_url": self.normalized_url,
         }
 
 
@@ -116,11 +120,76 @@ def _match_host(pattern: str, host: str) -> bool:
     return fnmatch.fnmatch(h, p)
 
 
-def _match_path(pattern: str, path: str) -> bool:
+MULTI_SLASH_RE = re.compile(r"/{2,}")
+
+
+def canonicalize_path_variants(raw_path: str) -> tuple[str, list[str]]:
+    """Compute canonical RFC3986/decoded path and all intermediate variants (Fixes F7).
+
+    Defeats:
+    - Dot-segment traversal: /x/../shutdown, /./shutdown
+    - Repeated slashes: //shutdown
+    - Backslashes: /x\\..\\shutdown
+    - Single/multi percent-encoding: /%73hutdown, /%2573hutdown, /x/%2e%2e/shutdown
+    - Semicolon path params: /x/..;/shutdown
+    """
+    base = raw_path or "/"
+    variants: list[str] = []
+
+    def add(p: str) -> None:
+        if p and p not in variants:
+            variants.append(p)
+
+    cur = base
+    for _ in range(4):
+        add(cur)
+        slash_fixed = cur.replace("\\", "/")
+        add(slash_fixed)
+        collapsed = MULTI_SLASH_RE.sub("/", slash_fixed)
+        if not collapsed.startswith("/"):
+            collapsed = "/" + collapsed
+        add(collapsed)
+        # Strip ;params inside segments (e.g. /x/..;/shutdown -> /x/../shutdown)
+        no_semi = "/".join(seg.split(";", 1)[0] for seg in collapsed.split("/"))
+        if not no_semi.startswith("/"):
+            no_semi = "/" + no_semi
+        add(no_semi)
+        for cand in (collapsed, no_semi):
+            trailing = cand.endswith("/") and cand != "/"
+            norm = posixpath.normpath(cand)
+            if not norm.startswith("/"):
+                norm = "/" + norm
+            if trailing and norm != "/" and not norm.endswith("/"):
+                norm += "/"
+            add(norm)
+        nxt = unquote(cur)
+        if nxt == cur:
+            break
+        cur = nxt
+
+    # Canonical path = fully decoded, slash-collapsed, semicolon-cleaned, dot-resolved
+    final_clean = MULTI_SLASH_RE.sub("/", cur.replace("\\", "/"))
+    if not final_clean.startswith("/"):
+        final_clean = "/" + final_clean
+    final_no_semi = "/".join(seg.split(";", 1)[0] for seg in final_clean.split("/")) or "/"
+    trailing = final_no_semi.endswith("/") and final_no_semi != "/"
+    canonical = posixpath.normpath(final_no_semi)
+    if not canonical.startswith("/"):
+        canonical = "/" + canonical
+    if trailing and canonical != "/" and not canonical.endswith("/"):
+        canonical += "/"
+    add(canonical)
+    return canonical, variants
+
+
+def _match_path(pattern: str, path: str, *, case_insensitive: bool = False) -> bool:
     p = pattern or "*"
     if p in ("", "*", "/*"):
         return True
-    return fnmatch.fnmatch(path or "/", p)
+    target = path or "/"
+    if case_insensitive:
+        return fnmatch.fnmatchcase(target.lower(), p.lower())
+    return fnmatch.fnmatchcase(target, p)
 
 
 def _match_port(allowed_ports: list[int] | None, port: int) -> bool:
@@ -183,10 +252,13 @@ class ScopeGuardGateway:
             return ScopeDecision(False, "Empty target URL", self.environment, code="INVALID_TARGET")
         parts = urlsplit(url if "://" in url else f"https://{url}")
         host = (parts.hostname or "").lower().rstrip(".")
-        path = parts.path or "/"
+        raw_path = parts.path or "/"
+        canonical_path, path_variants = canonicalize_path_variants(raw_path)
         scheme = (parts.scheme or "https").lower()
         port = parts.port or (443 if scheme == "https" else 80)
         method_u = (method or "GET").upper()
+        safe_norm_path = quote(canonical_path, safe="/:@!$&'()*+,;=-._~")
+        normalized_url = urlunsplit((scheme, parts.netloc, safe_norm_path, parts.query, ""))
 
         if not host:
             return ScopeDecision(False, "Unable to parse target host", self.environment, code="INVALID_TARGET")
@@ -225,23 +297,25 @@ class ScopeGuardGateway:
         if action_type in forbidden_types:
             return ScopeDecision(False, f"Action type '{action_type}' is forbidden by project policy", self.environment, code="POLICY_DENY")
 
-        # Deny rules first
+        # Deny rules first (Fail-closed across raw + ALL decoded/canonicalized path variants — Fixes F7)
         for rule in self.spec.get("deny", []):
-            if _match_host(rule.get("host", "*"), host) and _match_path(rule.get("path", "*"), path):
-                if _match_port(rule.get("ports"), port):
+            if _match_host(rule.get("host", "*"), host) and _match_port(rule.get("ports"), port):
+                rpath = rule.get("path", "*")
+                if any(_match_path(rpath, pv, case_insensitive=True) for pv in path_variants):
                     return ScopeDecision(
                         False,
                         rule.get("reason", "Matched explicit deny rule"),
                         self.environment,
                         rule=rule.get("host"),
                         code="DENY_RULE",
+                        normalized_url=normalized_url,
                     )
 
-        # Allow rules
+        # Allow rules (must match canonical normalized path)
         for rule in self.spec.get("allow", []):
             if not _match_host(rule.get("host", ""), host):
                 continue
-            if not _match_path(rule.get("path", "*"), path):
+            if not _match_path(rule.get("path", "*"), canonical_path):
                 continue
             if not _match_port(rule.get("ports"), port):
                 return ScopeDecision(
@@ -272,11 +346,15 @@ class ScopeGuardGateway:
                         rule=rule.get("host"),
                         code="RATE_LIMITED",
                     )
-            return ScopeDecision(True, "Matched allow rule", self.environment, rate=rate, rule=rule.get("host"), code="ALLOW")
+            return ScopeDecision(
+                True, "Matched allow rule", self.environment,
+                rate=rate, rule=rule.get("host"), code="ALLOW", normalized_url=normalized_url,
+            )
 
         return ScopeDecision(
             self.default == "allow",
             f"No rule matched; default={self.default}",
             self.environment,
             code="ALLOW" if self.default == "allow" else "DEFAULT_DENY",
+            normalized_url=normalized_url if self.default == "allow" else None,
         )

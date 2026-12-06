@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -23,7 +24,9 @@ from pathlib import Path
 import httpx
 
 from sec_research.config import MODULE_DIRS, VENV_PYTHON
+from sec_research.engine.verdict_eval import evaluate_verdict
 from sec_research.kb.hybrid_search import HybridKnowledgeSearch
+from sec_research.security.attesting_proxy import ScopedAttestingProxy
 from sec_research.security.sanitizer import redact_secrets
 from sec_research.security.scope_guard import ScopeGuardGateway
 from sec_research.storage.db import ResearchDB, sha256_text, utc_now
@@ -449,24 +452,26 @@ class ResearchEngine:
             return {"exp_id": exp_id, "allowed": False, "scope_decision": decision.as_dict(), "status_code": 0}
 
         req_headers = dict(headers or {})
-        raw_req = f"{method.upper()} {url} HTTP/1.1\n" + "\n".join(f"{k}: {v}" for k, v in req_headers.items()) + f"\n\n{body}"
+        send_url = decision.normalized_url or url
+        raw_req = f"{method.upper()} {send_url} HTTP/1.1\n" + "\n".join(f"{k}: {v}" for k, v in req_headers.items()) + f"\n\n{body}"
         status_code = 0
         raw_resp = ""
         err = ""
         resp_body = ""
         resp_headers: dict = {}
         try:
-            with httpx.Client(timeout=timeout, follow_redirects=False) as client:
-                r = client.request(method.upper(), url, headers=req_headers, content=body.encode("utf-8") if body else None)
+            # trust_env=False prevents ambient HTTP_PROXY/HTTPS_PROXY from redirecting approved (host, port) (Fixes F9)
+            with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=False) as client:
+                r = client.request(method.upper(), send_url, headers=req_headers, content=body.encode("utf-8") if body else None)
                 status_code = r.status_code
                 resp_headers = dict(r.headers)
                 resp_body = r.text[:8000]
                 raw_resp = f"HTTP/1.1 {status_code}\n" + "\n".join(f"{k}: {v}" for k, v in resp_headers.items()) + f"\n\n{resp_body}"
-            gw.record_outcome(url, status_code, timed_out=False)
+            gw.record_outcome(send_url, status_code, timed_out=False)
         except Exception as exc:
             err = repr(exc)[:300]
             raw_resp = f"ERROR {err}"
-            gw.record_outcome(url, None, timed_out=True)
+            gw.record_outcome(send_url, None, timed_out=True)
 
         dur_ms = int((time.monotonic() - t0) * 1000)
         exp_dir = MODULE_DIRS["experiment_records"] / project_id
@@ -512,7 +517,7 @@ class ResearchEngine:
             )
 
     # ------------------------------------------------------------------
-    # 6. Evidence Auditor (Content-Addressed SHA-256 + Context + Integrity)
+    # 6. Evidence Auditor (Project-Scoped, Immutable SHA-256 + Provenance)
     # ------------------------------------------------------------------
     def record_evidence(
         self,
@@ -525,13 +530,19 @@ class ResearchEngine:
         state_delta: str = "",
         note: str = "",
         redact_before_store: bool = True,
+        provenance: str = "unattested",
+        attested_tx_count: int = 0,
+        host_tx_sha256: str = "",
     ) -> dict:
         req = redact_secrets(request_raw) if redact_before_store else request_raw
         res = redact_secrets(response_raw) if redact_before_store else response_raw
         combined_sha = sha256_text(req + "\x00" + res)
-        ev_id = combined_sha[:16]
         req_sha = sha256_text(req)
         res_sha = sha256_text(res)
+        # Project-scoped, injective, collision-proof ev_id; never overwrites another project's row (Fixes F8/C4)
+        ev_id = "ev-" + sha256_text(
+            f"{project_id}\x00{combined_sha}\x00{identity_context}\x00{resource_owner}\x00{state_delta}\x00{uuid.uuid4().hex}"
+        )[:20]
         ev_dir = MODULE_DIRS["evidence_records"] / project_id / ev_id
         ev_dir.mkdir(parents=True, exist_ok=True)
         (ev_dir / "request.txt").write_bytes(req.encode("utf-8"))
@@ -540,44 +551,80 @@ class ResearchEngine:
             "ev_id": ev_id, "project_id": project_id, "sha256": combined_sha,
             "request_sha256": req_sha, "response_sha256": res_sha,
             "identity_context": identity_context, "resource_owner": resource_owner,
-            "state_delta": state_delta, "note": note, "created_at": utc_now(),
+            "state_delta": state_delta, "note": note,
+            "provenance": provenance, "attested_tx_count": attested_tx_count,
+            "host_tx_sha256": host_tx_sha256, "created_at": utc_now(),
         }
         (ev_dir / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False), encoding="utf-8")
         with self.db.tx() as conn:
             conn.execute(
-                """INSERT OR REPLACE INTO evidence_records(
+                """INSERT INTO evidence_records(
                      ev_id, project_id, sha256, request_sha256, response_sha256,
-                     identity_context, resource_owner, state_delta, file_dir, note, integrity_verified, created_at
-                   ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)""",
-                (ev_id, project_id, combined_sha, req_sha, res_sha, identity_context, resource_owner, state_delta, str(ev_dir), note, meta["created_at"]),
+                     identity_context, resource_owner, state_delta, file_dir, note,
+                     integrity_verified, provenance, attested_tx_count, host_tx_sha256, created_at
+                   ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)""",
+                (
+                    ev_id, project_id, combined_sha, req_sha, res_sha,
+                    identity_context, resource_owner, state_delta, str(ev_dir), note,
+                    provenance, int(attested_tx_count), host_tx_sha256, meta["created_at"],
+                ),
             )
         return meta
 
-    def audit_evidence(self, ev_id: str) -> dict:
+    def audit_evidence(
+        self,
+        ev_id: str,
+        *,
+        expected_project_id: str | None = None,
+        require_host_attested: bool = False,
+    ) -> dict:
+        """Verify disk-vs-DB SHA-256 integrity, project ownership, path containment, and optional wire provenance."""
         with self.db.tx() as conn:
             row = conn.execute("SELECT * FROM evidence_records WHERE ev_id=?", (ev_id,)).fetchone()
         if not row:
             return {"ev_id": ev_id, "valid": False, "issues": ["Evidence record missing in DB"]}
-        ev_dir = Path(row["file_dir"])
+        row_d = dict(row)
+        ev_dir = Path(row_d["file_dir"])
         issues: list[str] = []
+
+        if expected_project_id and row_d["project_id"] != expected_project_id:
+            issues.append(f"Project ownership mismatch: evidence belongs to '{row_d['project_id']}', expected '{expected_project_id}'")
+
+        expected_root = (MODULE_DIRS["evidence_records"] / row_d["project_id"]).resolve()
+        try:
+            ev_dir.resolve().relative_to(expected_root)
+        except ValueError:
+            issues.append(f"Evidence directory '{ev_dir}' escapes project evidence root '{expected_root}'")
+
         if not (ev_dir / "request.txt").exists() or not (ev_dir / "response.txt").exists():
             issues.append("Missing raw request.txt or response.txt on disk")
             return {"ev_id": ev_id, "valid": False, "issues": issues}
+
         req = (ev_dir / "request.txt").read_bytes().decode("utf-8")
         res = (ev_dir / "response.txt").read_bytes().decode("utf-8")
-        if sha256_text(req + "\x00" + res) != row["sha256"]:
+        if sha256_text(req + "\x00" + res) != row_d["sha256"]:
             issues.append("SHA-256 tamper detected: stored files do not match recorded hash")
+        if sha256_text(req) != row_d["request_sha256"]:
+            issues.append("Request SHA-256 mismatch")
+        if sha256_text(res) != row_d["response_sha256"]:
+            issues.append("Response SHA-256 mismatch")
         if not req.strip():
             issues.append("Empty request evidence")
         if not res.strip():
             issues.append("Empty response evidence")
+        if require_host_attested:
+            if row_d.get("provenance") != "host_attested_wire" or int(row_d.get("attested_tx_count") or 0) < 1 or not row_d.get("host_tx_sha256"):
+                issues.append(f"Evidence lacks host wire attestation (provenance={row_d.get('provenance')}, tx_count={row_d.get('attested_tx_count')})")
         return {
             "ev_id": ev_id,
+            "project_id": row_d["project_id"],
             "valid": len(issues) == 0,
             "issues": issues,
-            "identity_context": row["identity_context"],
-            "resource_owner": row["resource_owner"],
-            "state_delta": row["state_delta"],
+            "provenance": row_d.get("provenance", "unattested"),
+            "attested_tx_count": int(row_d.get("attested_tx_count") or 0),
+            "identity_context": row_d["identity_context"],
+            "resource_owner": row_d["resource_owner"],
+            "state_delta": row_d["state_delta"],
         }
 
     # ------------------------------------------------------------------
@@ -635,11 +682,18 @@ class ResearchEngine:
                 eid = evidence_id or row["evidence_id"]
                 if not eid:
                     raise ValueError("Verified finding requires evidence_id")
-                audit = self.audit_evidence(eid)
+                audit = self.audit_evidence(eid, expected_project_id=row["project_id"])
                 if not audit["valid"]:
                     raise ValueError(f"Evidence audit failed for {eid}: {audit['issues']}")
                 if not validator_independent:
                     raise ValueError("Only Independent Validator may promote finding to verified")
+                # Enforce executable verdict evaluation against stored evidence response (Fixes C3)
+                eff_verdict = verdict or row["verdict"]
+                ev_row = conn.execute("SELECT file_dir FROM evidence_records WHERE ev_id=?", (eid,)).fetchone()
+                raw_res = (Path(ev_row["file_dir"]) / "response.txt").read_text(encoding="utf-8")
+                vcheck = evaluate_verdict(eff_verdict, raw_res)
+                if not vcheck["passed"]:
+                    raise ValueError(f"Verdict criteria not satisfied by evidence {eid}: {'; '.join(vcheck['reasons'])}")
             if to_status == "rejected" and not reason:
                 raise ValueError("Rejected finding requires explicit reason")
 
@@ -668,8 +722,17 @@ class ResearchEngine:
         oracle_path: str | Path,
         ctx: dict | None = None,
         timeout: int = 90,
+        require_wire_attestation: bool = True,
     ) -> dict:
-        """Independent Validator: executes an isolated Oracle subprocess with Scope Guard context."""
+        """Independent Validator: runs Oracle subprocess behind a Host-Side Scoped Attesting Proxy.
+
+        Trust-plane guarantees (Fixes C1, C2, C3, F7, F9):
+        - ScopeGuardGateway runs in the HOST process inside ScopedAttestingProxy (not trusted to subprocess).
+        - Out-of-scope or deny-rule attempts by the subprocess are blocked at the host proxy and fail validation.
+        - Zero-traffic fabricated transcripts (0 host-observed wire transactions) are deterministically rejected.
+        - Recorded evidence uses the HOST-OBSERVED wire transcript (`provenance='host_attested_wire'`).
+        - The finding's `verdict` rule is programmatically evaluated against the observed wire response.
+        """
         with self.db.tx() as conn:
             row = conn.execute("SELECT * FROM findings WHERE finding_id=?", (finding_id,)).fetchone()
             if not row:
@@ -684,69 +747,130 @@ class ResearchEngine:
         if not oracle_file.exists():
             raise FileNotFoundError(f"Oracle script not found: {oracle_file}")
 
-        # Pass project scope_spec into Oracle context so Oracle obeys Scope Guard
         scope_spec = json.loads(proj["scope_json"])
-        payload = {"finding": finding, "ctx": {**(ctx or {}), "_scope": scope_spec}}
-
+        host_gw = ScopeGuardGateway(scope_spec)
         py_exe = str(VENV_PYTHON) if VENV_PYTHON.exists() else sys.executable
-        with tempfile.TemporaryDirectory() as tmp:
-            ctx_path = Path(tmp) / "ctx.json"
-            out_path = Path(tmp) / "out.json"
-            ctx_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            proc = subprocess.run(
-                [py_exe, str(oracle_file), "--ctx", str(ctx_path), "--out", str(out_path)],
-                capture_output=True, text=True, timeout=timeout,
-            )
-            if not out_path.exists():
-                result = {"ok": False, "detail": f"Oracle produced no output: {(proc.stderr or proc.stdout)[:300]}", "request": "", "response": ""}
-            else:
-                result = json.loads(out_path.read_text(encoding="utf-8"))
 
-        ok = bool(result.get("ok"))
-        req = result.get("request", "")
-        res = result.get("response", "")
+        with ScopedAttestingProxy(host_gw) as attesting_proxy:
+            oracle_ctx = {**(ctx or {}), "_scope": scope_spec, "proxy": attesting_proxy.proxy_url}
+            payload = {"finding": finding, "ctx": oracle_ctx}
+            sub_env = dict(os.environ)
+            sub_env["HTTP_PROXY"] = attesting_proxy.proxy_url
+            sub_env["HTTPS_PROXY"] = attesting_proxy.proxy_url
+            sub_env["http_proxy"] = attesting_proxy.proxy_url
+            sub_env["https_proxy"] = attesting_proxy.proxy_url
+            sub_env["NO_PROXY"] = ""
+            sub_env["no_proxy"] = ""
+
+            with tempfile.TemporaryDirectory() as tmp:
+                ctx_path = Path(tmp) / "ctx.json"
+                out_path = Path(tmp) / "out.json"
+                ctx_path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+                proc = subprocess.run(
+                    [py_exe, str(oracle_file), "--ctx", str(ctx_path), "--out", str(out_path)],
+                    capture_output=True, text=True, timeout=timeout, env=sub_env,
+                )
+                if not out_path.exists():
+                    result = {"ok": False, "detail": f"Oracle produced no output: {(proc.stderr or proc.stdout)[:300]}", "request": "", "response": ""}
+                else:
+                    result = json.loads(out_path.read_text(encoding="utf-8"))
+
+            blocked_attempts = list(attesting_proxy.blocked_attempts)
+            observed_txs = list(attesting_proxy.observed_transactions)
+
+        oracle_ok = bool(result.get("ok"))
         detail = result.get("detail", "")
+        rejection_reasons: list[str] = []
+
+        # C1 enforcement: any blocked scope violation fails validation immediately
+        if blocked_attempts:
+            rejection_reasons.append(f"Host Scope Guard blocked {len(blocked_attempts)} unauthorized subprocess request(s): {blocked_attempts[0]}")
+
+        # C2 enforcement: reject zero-traffic / bypassed / fabricated transcripts
+        if require_wire_attestation and not observed_txs:
+            rejection_reasons.append("Zero host-attested wire transactions observed (subprocess sent no traffic through host gateway or attempted direct socket bypass)")
+
+        # Authoritative evidence comes from HOST-OBSERVED wire transactions when available
+        decisive_tx = None
+        if observed_txs:
+            # Prefer a host-observed tx whose response matches the finding verdict, else last observed tx
+            for tx in reversed(observed_txs):
+                if evaluate_verdict(finding["verdict"], tx.raw_response, status_code=tx.status_code, body=tx.response_body)["passed"]:
+                    decisive_tx = tx
+                    break
+            if decisive_tx is None:
+                decisive_tx = observed_txs[-1]
+            ev_req = decisive_tx.raw_request
+            ev_res = decisive_tx.raw_response
+            ev_prov = "host_attested_wire"
+            ev_tx_sha = decisive_tx.wire_sha256
+        else:
+            ev_req = result.get("request", "")
+            ev_res = result.get("response", "")
+            ev_prov = "unattested"
+            ev_tx_sha = ""
+
+        # C3 enforcement: evaluate finding's verdict rule against actual response
+        verdict_eval = evaluate_verdict(
+            finding["verdict"], ev_res,
+            status_code=decisive_tx.status_code if decisive_tx else None,
+            body=decisive_tx.response_body if decisive_tx else None,
+        )
+        if oracle_ok and not verdict_eval["passed"]:
+            rejection_reasons.append(f"Verdict evaluation failed: {'; '.join(verdict_eval['reasons'])}")
+
         ev = self.record_evidence(
-            finding["project_id"], req, res,
+            finding["project_id"], ev_req, ev_res,
             identity_context=result.get("identity_context", "validator"),
             resource_owner=result.get("resource_owner", ""),
             state_delta=result.get("state_delta", ""),
             note=detail[:300],
-        ) if (req or res) else None
+            provenance=ev_prov,
+            attested_tx_count=len(observed_txs),
+            host_tx_sha256=ev_tx_sha,
+        ) if (ev_req or ev_res) else None
 
+        final_ok = oracle_ok and bool(ev) and not rejection_reasons
         validator_report = {
             "oracle": str(oracle_file),
-            "reproducible": ok,
+            "oracle_reported_ok": oracle_ok,
+            "reproducible": final_ok,
             "detail": detail,
             "evidence_id": ev["ev_id"] if ev else None,
+            "provenance": ev_prov,
+            "attested_tx_count": len(observed_txs),
+            "blocked_attempts": blocked_attempts,
+            "verdict_eval": verdict_eval,
+            "rejection_reasons": rejection_reasons,
             "validated_at": utc_now(),
         }
 
-        if ok and ev:
+        if final_ok and ev:
             updated = self.transition_finding(
-                finding_id, "verified", actor="independent_validator", reason=detail or "Independent oracle confirmed",
+                finding_id, "verified", actor="independent_validator", reason=detail or "Independent host-attested oracle confirmed",
                 evidence_id=ev["ev_id"], validator_independent=True, validator_report=validator_report,
             )
             if finding.get("hyp_id"):
                 self.update_hypothesis_status(finding["hyp_id"], "Verified")
         else:
-            fail_reason = detail or ("Oracle returned ok=True without raw request/response evidence" if ok else "Oracle rejected candidate")
+            fail_reason = "; ".join(rejection_reasons) if rejection_reasons else (detail or ("Oracle returned ok=True without raw request/response evidence" if oracle_ok else "Oracle rejected candidate"))
             updated = self.transition_finding(
                 finding_id, "rejected", actor="independent_validator", reason=fail_reason,
                 validator_independent=True, validator_report=validator_report,
             )
             if finding.get("hyp_id"):
                 self.update_hypothesis_status(finding["hyp_id"], "Rejected")
+            fail_cat = "scope_restriction" if blocked_attempts else ("insufficient_evidence" if oracle_ok else "wrong_hypothesis")
             self.record_failed_case(
                 project_id=finding["project_id"], hyp_id=finding.get("hyp_id"), finding_id=finding_id,
-                category="insufficient_evidence" if ok else "wrong_hypothesis",
+                category=fail_cat,
                 summary=f"Candidate finding #{finding_id} rejected by Independent Validator",
                 root_cause=fail_reason,
-                lesson="Tighten falsification criteria and verify preconditions before promoting to candidate.",
+                lesson="Ensure candidate meets scope boundaries, routes through host-attested proxy, and satisfies explicit verdict criteria.",
                 evidence_ref=ev["ev_id"] if ev else "",
             )
 
-        return {"ok": ok and bool(ev), "detail": detail, "evidence": ev, "finding": updated}
+        return {"ok": final_ok, "detail": fail_reason if not final_ok else detail, "evidence": ev, "finding": updated, "validator_report": validator_report}
 
     def record_failed_case(
         self,
@@ -794,7 +918,7 @@ class ResearchEngine:
             "",
         ]
         for f in verified:
-            audit = self.audit_evidence(f["evidence_id"])
+            audit = self.audit_evidence(f["evidence_id"], expected_project_id=project_id)
             if not audit["valid"]:
                 raise ValueError(f"Evidence integrity check failed for finding #{f['finding_id']}: {audit['issues']}")
             with self.db.tx() as conn:

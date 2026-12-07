@@ -623,5 +623,22 @@ def auto_export_github_advisory(
     )
 
 
+@mcp.tool()
+def auto_audit_blindspots(
+    repo_path: str,
+    claimed_routes: list[str] | None = None,
+    target_files: list[str] | None = None,
+) -> str:
+    """Audit deployment-stack blind spots (Nginx Host forwarding, ProxyFix, TRUSTED_HOSTS, global middleware, exception cleanup, role gates) and verify claimed HTTP routes exist in source."""
+    from sec_research.automation.verification_gate import DeploymentBlindSpotAuditor
+    return _ok(
+        DeploymentBlindSpotAuditor().audit(
+            repo_path,
+            claimed_routes=claimed_routes,
+            target_files=target_files,
+        )
+    )
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

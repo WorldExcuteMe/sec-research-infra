@@ -277,10 +277,14 @@ def render_github_advisory(
     evidence_id: str = "",
     evidence_sha256: str = "",
     ai_assisted: bool = True,
+    verification_tier: str = "L1_UNIT_ORACLE",
+    enforce_verification_gate: bool = False,
+    repo_path: str | Path | None = None,
+    claimed_routes: list[str] | None = None,
     extra_forbidden_terms: list[str] | None = None,
     output_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Render a 0-PII GitHub Draft Security Advisory form sheet with auto CVSS & 4-backtick fences."""
+    """Render a 0-PII GitHub Draft Security Advisory form sheet with auto CVSS, 4-backtick fences, and optional L1/L2/L3 gate."""
     cvss = calculate_cvss31(cvss_vector)
     normalized_cwes: list[str] = []
     for cwe in cwe_ids:
@@ -290,6 +294,20 @@ def render_github_advisory(
         normalized_cwes.append(c)
     if not normalized_cwes:
         raise ValueError("At least one CWE identifier is required.")
+
+    gate_report: dict[str, Any] | None = None
+    if enforce_verification_gate:
+        from sec_research.automation.verification_gate import check_verification_gate
+
+        gate_report = check_verification_gate(
+            verification_tier=verification_tier,
+            cwe_ids=normalized_cwes,
+            summary=summary,
+            repo_path=repo_path,
+            claimed_routes=claimed_routes,
+        )
+        if not gate_report["passed"]:
+            raise ValueError(f"Verification Gate blocked advisory export: {gate_report['blockers']}")
 
     pkg = package_name or repo_full_name.split("/")[-1]
     portal_url = f"https://github.com/{repo_full_name}/security/advisories/new"
@@ -310,6 +328,7 @@ def render_github_advisory(
         f"# GitHub Draft Security Advisory Submission Sheet — {local_ref}\n\n"
         f"- **Submission Portal**: `{portal_url}`\n"
         f"- **Target**: `{repo_full_name}` (`HEAD {target_commit}`, `{target_version}`)\n"
+        f"- **Verification Tier**: `{verification_tier}`\n"
         f"{ev_line}"
         f"- **Copy Tip**: Open in Markdown Preview (`Ctrl+Shift+V`) and click the code-block **Copy** button on `Details` and `Proof of concept` so inner fenced blocks render cleanly on GitHub.\n\n"
         f"---\n\n"
@@ -355,6 +374,8 @@ def render_github_advisory(
         "repo_full_name": repo_full_name,
         "cvss": cvss,
         "cwe_ids": normalized_cwes,
+        "verification_tier": verification_tier,
+        "verification_gate": gate_report,
         "pii_audit": pii_report,
         "output_path": written_path,
         "markdown": rendered,

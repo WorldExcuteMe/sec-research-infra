@@ -21,6 +21,12 @@ from sec_research.automation.lifecycle import (
     compute_symbol_fingerprint,
 )
 from sec_research.automation.playbook_runner import AuditPlaybookRunner, load_playbook
+from sec_research.automation.verification_gate import (
+    DeploymentBlindSpotAuditor,
+    VerificationTier,
+    check_verification_gate,
+    classify_sensitivity,
+)
 
 __all__ = [
     "calculate_cvss31",
@@ -33,4 +39,8 @@ __all__ = [
     "GitHubActionsAuditor",
     "AuditPlaybookRunner",
     "load_playbook",
+    "VerificationTier",
+    "DeploymentBlindSpotAuditor",
+    "classify_sensitivity",
+    "check_verification_gate",
 ]

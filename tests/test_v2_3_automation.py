@@ -309,6 +309,7 @@ def test_v23_mcp_tools_registered() -> None:
 
     for name in (
         "auto_audit_github_actions",
+        "auto_audit_blindspots",
         "auto_run_playbook",
         "auto_mark_seam_fingerprint",
         "auto_disclosure_board",
@@ -316,3 +317,93 @@ def test_v23_mcp_tools_registered() -> None:
         "auto_export_github_advisory",
     ):
         assert hasattr(srv, name), f"Missing MCP tool: {name}"
+
+
+def test_verification_gate_and_blindspot_auditor(tmp_path: Path) -> None:
+    from sec_research.automation import (
+        DeploymentBlindSpotAuditor,
+        VerificationTier,
+        check_verification_gate,
+        classify_sensitivity,
+    )
+
+    # Sensitivity classification
+    assert classify_sensitivity(cwe_ids=["CWE-862"], summary="Missing RBAC decorator")["sensitivity_class"] == "A"
+    assert classify_sensitivity(cwe_ids=["CWE-362"], summary="Concurrent Redis race")["sensitivity_class"] == "B"
+    assert classify_sensitivity(cwe_ids=["CWE-444"], summary="HTTP request smuggling")["sensitivity_class"] == "C"
+
+    # Build a realistic mini repo with Nginx + Flask ProxyFix + route + role gate + discard hook
+    (tmp_path / "docker" / "nginx").mkdir(parents=True)
+    (tmp_path / "docker" / "nginx" / "proxy.conf.template").write_text(
+        "server_name _;\nproxy_set_header Host $http_host;\n", encoding="utf-8"
+    )
+    (tmp_path / "api").mkdir()
+    (tmp_path / "api" / "app.py").write_text(
+        "from werkzeug.middleware.proxy_fix import ProxyFix\n"
+        "app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_port=1)\n"
+        "@app.before_request\ndef _req(): pass\n"
+        "@ns.route('/apps/<string:app_id>/runs/<string:run_id>/events')\n"
+        "def get_events():\n"
+        "    self._require(ctx, manage=True)\n"
+        "    try:\n        launch()\n    except BaseException:\n        store.discard(key)\n",
+        encoding="utf-8",
+    )
+
+    audit = DeploymentBlindSpotAuditor().audit(
+        tmp_path,
+        claimed_routes=[
+            "GET /openapi/v1/apps/<app_id>/runs/<run_id>/events",
+            "GET /v1/workflows/run/<workflow_run_id>/events",  # Intentional wrong path!
+        ],
+        target_files=["api/app.py"],
+    )
+    assert audit["nginx_configs"][0]["forwards_raw_http_host"] is True
+    assert len(audit["proxy_fix_configs"]) == 1
+    assert len(audit["trusted_hosts_configs"]) == 0
+    assert len(audit["global_middleware_hooks"]) == 1
+    assert any("manage=True" in g for g in audit["target_file_guards"][0]["role_gates"])
+    assert any("store.discard" in c for c in audit["target_file_guards"][0]["cleanup_or_rollback_hooks"])
+    assert audit["all_claimed_routes_verified"] is False
+    assert audit["route_verification"][0]["verified_in_source"] is True
+    assert audit["route_verification"][1]["verified_in_source"] is False
+
+    # Gate blocks Class-B finding verified only at L1_UNIT_ORACLE
+    g_fail = check_verification_gate(
+        verification_tier=VerificationTier.L1_UNIT_ORACLE,
+        cwe_ids=["CWE-362"],
+        summary="Concurrent race condition",
+        repo_path=tmp_path,
+        claimed_routes=["GET /openapi/v1/apps/<app_id>/runs/<run_id>/events"],
+    )
+    assert g_fail["passed"] is False
+    assert any("L2_FRAMEWORK_INTEGRATION" in b for b in g_fail["blockers"])
+
+    # Gate passes at L2_FRAMEWORK_INTEGRATION with real route
+    g_pass = check_verification_gate(
+        verification_tier=VerificationTier.L2_FRAMEWORK_INTEGRATION,
+        cwe_ids=["CWE-362"],
+        summary="Concurrent race condition",
+        repo_path=tmp_path,
+        claimed_routes=["GET /openapi/v1/apps/<app_id>/runs/<run_id>/events"],
+    )
+    assert g_pass["passed"] is True
+
+    # render_github_advisory fails closed when enforce_verification_gate=True and route is wrong
+    with pytest.raises(ValueError, match="Verification Gate blocked"):
+        render_github_advisory(
+            local_ref="TST-GATE",
+            repo_full_name="org/repo",
+            target_version="1.0.0",
+            target_commit="deadbeef",
+            title="Race test",
+            summary="Concurrent race condition",
+            details_md="Details",
+            poc_md="PoC",
+            impact="Impact",
+            cvss_vector="CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:L/A:N",
+            cwe_ids=["CWE-362"],
+            verification_tier="L2_FRAMEWORK_INTEGRATION",
+            enforce_verification_gate=True,
+            repo_path=tmp_path,
+            claimed_routes=["GET /v1/workflows/run/<workflow_run_id>/events"],
+        )

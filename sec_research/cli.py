@@ -77,6 +77,10 @@ def main(argv: list[str] | None = None) -> int:
     p_dr.add_argument("disclosure_id")
     p_dr.add_argument("repo_path")
     p_dr.add_argument("--run-oracle", action="store_true")
+    p_bs = sub.add_parser("blindspot-audit")
+    p_bs.add_argument("repo_path")
+    p_bs.add_argument("--route", action="append", default=None)
+    p_bs.add_argument("--file", action="append", default=None)
     p_abc = sub.add_parser("abc-benchmark")
     p_abc.add_argument("--rounds", type=int, default=2)
     sub.add_parser("health")
@@ -197,6 +201,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "disclosure-recheck":
         from sec_research.automation.lifecycle import DisclosureTracker
         print(json.dumps(DisclosureTracker(db).recheck_disclosure(args.disclosure_id, args.repo_path, run_oracle=args.run_oracle), indent=2, ensure_ascii=False))
+    elif args.cmd == "blindspot-audit":
+        from sec_research.automation.verification_gate import DeploymentBlindSpotAuditor
+        print(json.dumps(DeploymentBlindSpotAuditor().audit(args.repo_path, claimed_routes=args.route, target_files=args.file), indent=2, ensure_ascii=False))
     elif args.cmd == "abc-benchmark":
         from sec_research.frontier.abc_benchmark import run_abc_benchmark
         print(json.dumps(run_abc_benchmark(db, rounds=args.rounds), indent=2, ensure_ascii=False))

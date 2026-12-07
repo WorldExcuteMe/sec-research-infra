@@ -149,6 +149,7 @@ class ResearchDB:
             "knowledge_relations", "embeddings", "projects", "hypotheses",
             "experiments", "findings", "evidence_records", "failed_cases",
             "postmortems", "benchmark_runs", "data_conflicts", "llm_telemetry",
+            "seam_fingerprints", "disclosures", "pipeline_runs",
         ]
         out: dict[str, int] = {}
         with self.tx() as conn:

@@ -45,6 +45,38 @@ def main(argv: list[str] | None = None) -> int:
     p_sa.add_argument("--suite", action="append", default=None)
     p_sa.add_argument("--subpath", default=None)
     p_sa.add_argument("--top", type=int, default=30)
+    p_gha = sub.add_parser("gha-audit")
+    p_gha.add_argument("repo_path")
+    p_gha.add_argument("--repo-name", default=None)
+    p_gha.add_argument("--sarif", default=None)
+    p_pb = sub.add_parser("playbook")
+    p_pb.add_argument("repo_path")
+    p_pb.add_argument("--playbook", default=None)
+    p_pb.add_argument("--repo-name", default=None)
+    p_pb.add_argument("--subpath", default=None)
+    p_pb.add_argument("--changed-only", action="store_true")
+    p_pb.add_argument("--base-ref", default=None)
+    p_pb.add_argument("--since-days", type=int, default=14)
+    p_pb.add_argument("--sarif", default=None)
+    p_cvss = sub.add_parser("cvss")
+    p_cvss.add_argument("vector")
+    p_pii = sub.add_parser("pii-audit")
+    p_pii.add_argument("target_path")
+    p_fp_mark = sub.add_parser("fp-mark")
+    p_fp_mark.add_argument("--repo", required=True)
+    p_fp_mark.add_argument("--path", required=True)
+    p_fp_mark.add_argument("--symbol", required=True)
+    p_fp_mark.add_argument("--rule", required=True)
+    p_fp_mark.add_argument("--status", required=True)
+    p_fp_mark.add_argument("--source-tool", default="ast_guard_matrix")
+    p_fp_mark.add_argument("--reason", default="")
+    p_db = sub.add_parser("disclosure-board")
+    p_db.add_argument("--repo", default=None)
+    p_db.add_argument("--status", default=None)
+    p_dr = sub.add_parser("disclosure-recheck")
+    p_dr.add_argument("disclosure_id")
+    p_dr.add_argument("repo_path")
+    p_dr.add_argument("--run-oracle", action="store_true")
     p_abc = sub.add_parser("abc-benchmark")
     p_abc.add_argument("--rounds", type=int, default=2)
     sub.add_parser("health")
@@ -110,6 +142,61 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "spec-audit":
         from sec_research.execution.seam_miner import SpecInvariantAuditor
         print(json.dumps(SpecInvariantAuditor().audit(args.repo_path, suites=args.suite, subpath=args.subpath, top_leads=args.top), indent=2, ensure_ascii=False))
+    elif args.cmd == "gha-audit":
+        from sec_research.automation.advisory_exporter import export_sarif
+        from sec_research.automation.gha_auditor import GitHubActionsAuditor
+        res = GitHubActionsAuditor().audit(args.repo_path, repo_name=args.repo_name)
+        if args.sarif:
+            res["sarif"] = export_sarif(res["findings"], tool_name="sec-research-infra/gha-auditor", output_path=args.sarif)["output_path"]
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "playbook":
+        from sec_research.automation.playbook_runner import AuditPlaybookRunner
+        res = AuditPlaybookRunner(db).run(
+            args.repo_path,
+            playbook_path=args.playbook,
+            repo_name=args.repo_name,
+            subpath=args.subpath,
+            changed_only=args.changed_only,
+            base_ref=args.base_ref,
+            since_days=args.since_days,
+            sarif_output_path=args.sarif,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "cvss":
+        from sec_research.automation.advisory_exporter import calculate_cvss31
+        print(json.dumps(calculate_cvss31(args.vector), indent=2, ensure_ascii=False))
+    elif args.cmd == "pii-audit":
+        from pathlib import Path
+        from sec_research.automation.advisory_exporter import audit_pii_and_secrets
+        tp = Path(args.target_path)
+        files = [tp] if tp.is_file() else sorted(p for p in tp.rglob("*") if p.is_file())
+        report = {"files_scanned": 0, "clean": True, "file_hits": {}}
+        for fp in files:
+            txt = fp.read_text(encoding="utf-8", errors="replace")
+            r = audit_pii_and_secrets(txt)
+            report["files_scanned"] += 1
+            if not r["clean"]:
+                report["clean"] = False
+                report["file_hits"][str(fp)] = r["hits"]
+        print(json.dumps(report, indent=2, ensure_ascii=False))
+    elif args.cmd == "fp-mark":
+        from sec_research.automation.lifecycle import SymbolFingerprintRegistry
+        res = SymbolFingerprintRegistry(db).mark_status(
+            repo=args.repo,
+            rel_path=args.path,
+            symbol=args.symbol,
+            rule_id=args.rule,
+            status=args.status,
+            source_tool=args.source_tool,
+            reason=args.reason,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "disclosure-board":
+        from sec_research.automation.lifecycle import DisclosureTracker
+        print(json.dumps(DisclosureTracker(db).board(repo_full_name=args.repo, status=args.status), indent=2, ensure_ascii=False))
+    elif args.cmd == "disclosure-recheck":
+        from sec_research.automation.lifecycle import DisclosureTracker
+        print(json.dumps(DisclosureTracker(db).recheck_disclosure(args.disclosure_id, args.repo_path, run_oracle=args.run_oracle), indent=2, ensure_ascii=False))
     elif args.cmd == "abc-benchmark":
         from sec_research.frontier.abc_benchmark import run_abc_benchmark
         print(json.dumps(run_abc_benchmark(db, rounds=args.rounds), indent=2, ensure_ascii=False))

@@ -1,4 +1,4 @@
-# AI Security Research Infrastructure 2.2 — Universal Execution-First Agent Instructions
+# AI Security Research Infrastructure 2.3 — Universal Execution-First & Automation Agent Instructions
 
 > **Universal Multi-Agent Workspace**: 本工作区面向所有主流 AI Agent（**Gemini CLI / Claude Code / Codex CLI / Cursor / Antigravity / Web DSH / 通用终端 Agent**）开箱即用。
 > 无论你通过 **MCP 工具（`sec_research`）** 还是 **本地 Shell CLI（`python -m sec_research.cli`）** 接入，都必须遵循以下统一研究工作流与安全红线。
@@ -37,6 +37,7 @@
 | 深度转化与可执行资产 | `analyze_cve_to_research` / `analyze_paper_to_research` / `kb_generate_semgrep_rule` / `kb_generate_lab_fixture` | `python -m sec_research.cli cross-verify` |
 | 建模、假设与受控实验 | `project_create` / `scope_check` / `asm_update` / `hypotheses_generate` / `controlled_http_probe` / `finding_validate_oracle` | 见 `sec_research/engine/research_engine.py` |
 | **Execution-First v2.2（首选）** | `exec_ast_guard_matrix` / `exec_parser_differential` / `exec_isolated_test_oracle` / `exec_expand_patch_siblings` / `exec_audit_spec_invariants` | `python -m sec_research.cli ast-matrix` / `parser-diff` / `seam-expand` / `spec-audit` |
+| **Security Automation v2.3（编排/披露）** | `auto_run_playbook` / `auto_audit_github_actions` / `auto_mark_seam_fingerprint` / `auto_disclosure_board` / `auto_disclosure_recheck` / `auto_export_github_advisory` | `python -m sec_research.cli playbook` / `gha-audit` / `fp-mark` / `cvss` / `pii-audit` / `disclosure-board` / `disclosure-recheck` |
 | 研究雷达与前沿引擎 | `radar_generate` / `radar_generate_delta` / `frontier_scan_fresh_prs` / `frontier_run_discovery` / `frontier_abc_benchmark` | `python -m sec_research.cli delta-radar` / `fresh-prs <target> --days 14` / `frontier` |
 | 健康检查与备份 | `env_health_check` | `python -m sec_research.cli health` / `backup` |
 

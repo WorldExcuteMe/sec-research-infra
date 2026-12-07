@@ -489,5 +489,139 @@ def exec_audit_spec_invariants(
     )
 
 
+# ── Security Automation & Continuous Disclosure Engine (v2.3) ────────────────
+
+@mcp.tool()
+def auto_audit_github_actions(
+    repo_path: str,
+    target_files: list[str] | None = None,
+    repo_name: str | None = None,
+    sarif_output_path: str | None = None,
+) -> str:
+    """Audit `.github/workflows/*.yml` for CI/CD supply-chain risks (pull_request_target checkout, run injection, workflow_run artifacts, write-all, unpinned actions, artipacked)."""
+    from sec_research.automation.advisory_exporter import export_sarif
+    from sec_research.automation.gha_auditor import GitHubActionsAuditor
+    res = GitHubActionsAuditor().audit(repo_path, target_files=target_files, repo_name=repo_name)
+    if sarif_output_path:
+        res["sarif"] = export_sarif(
+            res["findings"], tool_name="sec-research-infra/gha-auditor", output_path=sarif_output_path
+        )["output_path"]
+    return _ok(res)
+
+
+@mcp.tool()
+def auto_run_playbook(
+    repo_path: str,
+    playbook_path: str | None = None,
+    repo_name: str | None = None,
+    subpath: str | None = None,
+    changed_only: bool = False,
+    base_ref: str | None = None,
+    since_days: int = 14,
+    sarif_output_path: str | None = None,
+) -> str:
+    """Run a declarative YAML audit playbook (Fresh PRs -> Patch Siblings -> AST Matrix -> Spec Invariants -> GHA Audit -> Symbol-Fingerprint Reimport -> SARIF 2.1.0)."""
+    from sec_research.automation.playbook_runner import AuditPlaybookRunner
+    return _ok(
+        AuditPlaybookRunner(_db).run(
+            repo_path,
+            playbook_path=playbook_path,
+            repo_name=repo_name,
+            subpath=subpath,
+            changed_only=changed_only,
+            base_ref=base_ref,
+            since_days=since_days,
+            sarif_output_path=sarif_output_path,
+        )
+    )
+
+
+@mcp.tool()
+def auto_mark_seam_fingerprint(
+    repo: str,
+    rel_path: str,
+    symbol: str,
+    rule_id: str,
+    status: str,
+    source_tool: str = "ast_guard_matrix",
+    reason: str = "",
+) -> str:
+    """Mark a location-drift-resistant AST symbol fingerprint (e.g. falsified_safe, mitigated, active) to suppress future false positives or track regressions."""
+    from sec_research.automation.lifecycle import SymbolFingerprintRegistry
+    return _ok(
+        SymbolFingerprintRegistry(_db).mark_status(
+            repo=repo,
+            rel_path=rel_path,
+            symbol=symbol,
+            rule_id=rule_id,
+            status=status,
+            source_tool=source_tool,
+            reason=reason,
+        )
+    )
+
+
+@mcp.tool()
+def auto_disclosure_board(
+    repo_full_name: str | None = None,
+    status: str | None = None,
+) -> str:
+    """Return the multi-repo coordinated disclosure board with 90-day SLA countdowns, overdue alerts, and CVE/GHSA status."""
+    from sec_research.automation.lifecycle import DisclosureTracker
+    return _ok(DisclosureTracker(_db).board(repo_full_name=repo_full_name, status=status))
+
+
+@mcp.tool()
+def auto_disclosure_recheck(
+    disclosure_id: str,
+    repo_path: str,
+    run_oracle: bool = False,
+) -> str:
+    """Re-check a tracked disclosure against a local repo HEAD (`git apply --check` + optional pytest oracle) to detect silent fixes or incomplete fixes."""
+    from sec_research.automation.lifecycle import DisclosureTracker
+    return _ok(DisclosureTracker(_db).recheck_disclosure(disclosure_id, repo_path, run_oracle=run_oracle))
+
+
+@mcp.tool()
+def auto_export_github_advisory(
+    local_ref: str,
+    repo_full_name: str,
+    target_version: str,
+    target_commit: str,
+    title: str,
+    summary: str,
+    details_md: str,
+    poc_md: str,
+    impact: str,
+    cvss_vector: str,
+    cwe_ids: list[str],
+    patch_diff: str = "",
+    evidence_id: str = "",
+    evidence_sha256: str = "",
+    output_path: str | None = None,
+) -> str:
+    """Render a 1-to-1 GitHub Draft Security Advisory sheet with exact programmatic CVSS v3.1 scoring, 4-backtick fences, and fail-closed 0-PII/secret gate."""
+    from sec_research.automation.advisory_exporter import render_github_advisory
+    return _ok(
+        render_github_advisory(
+            local_ref=local_ref,
+            repo_full_name=repo_full_name,
+            target_version=target_version,
+            target_commit=target_commit,
+            title=title,
+            summary=summary,
+            details_md=details_md,
+            poc_md=poc_md,
+            impact=impact,
+            cvss_vector=cvss_vector,
+            cwe_ids=cwe_ids,
+            patch_diff=patch_diff,
+            evidence_id=evidence_id,
+            evidence_sha256=evidence_sha256,
+            output_path=output_path,
+        )
+    )
+
+
 if __name__ == "__main__":
     mcp.run(transport="stdio")

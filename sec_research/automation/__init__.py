@@ -1,0 +1,36 @@
+"""Security Automation & Continuous Disclosure Engine (v2.3).
+
+Synthesizes engineering patterns from GitHub's security-automation ecosystem:
+- DefectDojo: location-drift-resistant AST symbol fingerprints, Reimport state machine, Disclosure SLA tracking
+- zizmor: YAML-backed GitHub Actions CI/CD supply-chain auditor
+- OASIS SARIF 2.1.0 + TruffleHog: standard SARIF exchange, exact CVSS v3.1 calculator, fail-closed 0-PII/secret gate
+- Nuclei + Shannon/PentAGI: declarative YAML audit playbooks with differential changed-only mode
+"""
+from __future__ import annotations
+
+from sec_research.automation.advisory_exporter import (
+    audit_pii_and_secrets,
+    calculate_cvss31,
+    export_sarif,
+    render_github_advisory,
+)
+from sec_research.automation.gha_auditor import GitHubActionsAuditor
+from sec_research.automation.lifecycle import (
+    DisclosureTracker,
+    SymbolFingerprintRegistry,
+    compute_symbol_fingerprint,
+)
+from sec_research.automation.playbook_runner import AuditPlaybookRunner, load_playbook
+
+__all__ = [
+    "calculate_cvss31",
+    "audit_pii_and_secrets",
+    "export_sarif",
+    "render_github_advisory",
+    "compute_symbol_fingerprint",
+    "SymbolFingerprintRegistry",
+    "DisclosureTracker",
+    "GitHubActionsAuditor",
+    "AuditPlaybookRunner",
+    "load_playbook",
+]

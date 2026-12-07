@@ -1,0 +1,318 @@
+"""Tests for Security Automation & Continuous Disclosure Engine (v2.3)."""
+from __future__ import annotations
+
+import json
+import subprocess
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+
+from sec_research.automation import (
+    AuditPlaybookRunner,
+    DisclosureTracker,
+    GitHubActionsAuditor,
+    SymbolFingerprintRegistry,
+    audit_pii_and_secrets,
+    calculate_cvss31,
+    compute_symbol_fingerprint,
+    export_sarif,
+    render_github_advisory,
+)
+from sec_research.storage.db import ResearchDB
+
+
+def test_cvss31_exact_scores_and_validation() -> None:
+    r1 = calculate_cvss31("CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:N/A:N")
+    assert r1["score"] == 7.7
+    assert r1["severity"] == "High"
+
+    r2 = calculate_cvss31("CVSS:3.1/AV:N/AC:H/PR:L/UI:N/S:U/C:H/I:L/A:N")
+    assert r2["score"] == 5.9
+    assert r2["severity"] == "Moderate"
+
+    r3 = calculate_cvss31("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+    assert r3["score"] == 9.8
+    assert r3["severity"] == "Critical"
+
+    r4 = calculate_cvss31("CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:N/A:N")
+    assert r4["score"] == 0.0
+    assert r4["severity"] == "None"
+
+    with pytest.raises(ValueError):
+        calculate_cvss31("CVSS:3.0/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H")
+
+
+def test_pii_gate_and_advisory_renderer(tmp_path: Path) -> None:
+    clean = audit_pii_and_secrets("Clean advisory prose with api/views.py:42 and CWE-862.")
+    assert clean["clean"] is True
+    assert clean["hit_count"] == 0
+
+    dirty_text = (
+        "Path C:\\Users\\Alice\\project\\file.py\n"
+        "Token ghp_abcdefghijklmnopqrstuvwxyz123456\n"
+        "Email tester@gmail.com\n"
+    )
+    dirty = audit_pii_and_secrets(dirty_text)
+    assert dirty["clean"] is False
+    assert dirty["hit_count"] >= 3
+
+    out_md = tmp_path / "FORM-SUBMISSION-TEST.md"
+    res = render_github_advisory(
+        local_ref="TST-01",
+        repo_full_name="org/repo",
+        target_version="1.2.3",
+        target_commit="abc12345",
+        title="Missing role check in admin endpoint",
+        summary="Admin endpoint omits role validation.",
+        details_md="Line 42 lacks role check.",
+        poc_md="Send POST /admin/settings as normal member.",
+        impact="Normal member can modify admin settings.",
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+        cwe_ids=["CWE-862"],
+        patch_diff="--- a/app.py\n+++ b/app.py\n@@ -1 +1 @@\n-pass\n+require_admin()",
+        output_path=out_md,
+    )
+    assert res["cvss"]["score"] == 5.4
+    assert res["cvss"]["severity"] == "Moderate"
+    assert res["pii_audit"]["clean"] is True
+    content = out_md.read_text(encoding="utf-8")
+    assert "````markdown" in content
+    assert "```diff" in content
+    assert "`Moderate` (**5.4**)" in content
+
+    # Fail closed if local user path leaks into details
+    with pytest.raises(ValueError, match="0-PII / Secret Gate"):
+        render_github_advisory(
+            local_ref="TST-02",
+            repo_full_name="org/repo",
+            target_version="1.2.3",
+            target_commit="abc12345",
+            title="Leak test",
+            summary="Summary",
+            details_md="Found in C:\\Users\\SecretUser\\repo\\app.py",
+            poc_md="Steps",
+            impact="Impact",
+            cvss_vector="CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:L/A:N",
+            cwe_ids=["CWE-862"],
+        )
+
+
+def test_symbol_fingerprint_reimport_state_machine(tmp_path: Path) -> None:
+    db = ResearchDB(tmp_path / "test_v23.db")
+    reg = SymbolFingerprintRegistry(db)
+
+    # Location-drift resistance: identical symbol/rule/file yields identical fingerprint
+    fp1 = compute_symbol_fingerprint("org/repo", "api/views.py", "AdminView.post", "AST-GUARD:admin")
+    fp2 = compute_symbol_fingerprint("ORG/REPO", "./api\\views.py", "AdminView.post", "ast-guard:admin")
+    assert fp1 == fp2
+
+    f_a = {"rel_path": "api/views.py", "line": 40, "symbol": "AdminView.post", "rule_id": "AST-GUARD:admin", "severity": "high"}
+    f_b = {"rel_path": "api/views.py", "line": 88, "symbol": "HealthView.get", "rule_id": "AST-GUARD:admin", "severity": "medium"}
+
+    # Pass 1: both are new
+    r1 = reg.reimport_findings(repo="org/repo", findings=[f_a, f_b], source_tool="ast_guard_matrix", commit="c1")
+    assert r1["counts"]["new"] == 2
+    assert r1["counts"]["suppressed_falsified"] == 0
+
+    # Mark HealthView.get as falsified_safe
+    reg.mark_status(
+        repo="org/repo",
+        rel_path="api/views.py",
+        symbol="HealthView.get",
+        rule_id="AST-GUARD:admin",
+        status="falsified_safe",
+        source_tool="ast_guard_matrix",
+        reason="Public health endpoint intentionally unauthenticated",
+    )
+
+    # Pass 2: f_a shifted from line 40 -> 95 (location drift!), f_b suppressed
+    f_a_shifted = {**f_a, "line": 95}
+    r2 = reg.reimport_findings(repo="org/repo", findings=[f_a_shifted, f_b], source_tool="ast_guard_matrix", commit="c2")
+    assert r2["counts"]["still_active"] == 1
+    assert r2["counts"]["suppressed_falsified"] == 1
+    assert len(r2["actionable"]) == 1
+
+    # Pass 3: f_a disappears with close_missing=True -> mitigated
+    r3 = reg.reimport_findings(repo="org/repo", findings=[f_b], source_tool="ast_guard_matrix", commit="c3", close_missing=True)
+    assert r3["counts"]["mitigated"] == 1
+
+    # Pass 4: f_a reappears -> reopened!
+    r4 = reg.reimport_findings(repo="org/repo", findings=[f_a_shifted], source_tool="ast_guard_matrix", commit="c4")
+    assert r4["counts"]["reopened"] == 1
+
+
+def test_disclosure_tracker_sla_and_git_recheck(tmp_path: Path) -> None:
+    db = ResearchDB(tmp_path / "test_disc.db")
+    tracker = DisclosureTracker(db)
+
+    # Create a real temporary git repo with a vulnerable file + patch
+    repo = tmp_path / "sample_repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "ci@example.com"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.name", "CI"], cwd=repo, check=True, capture_output=True)
+    app_py = repo / "app.py"
+    app_py.write_text("def endpoint():\n    return 'unsafe'\n", encoding="utf-8")
+    subprocess.run(["git", "add", "app.py"], cwd=repo, check=True, capture_output=True)
+    subprocess.run(["git", "commit", "-m", "initial"], cwd=repo, check=True, capture_output=True)
+
+    # Generate valid unified diff patch
+    app_py.write_text("def endpoint():\n    return 'safe'\n", encoding="utf-8")
+    patch_text = subprocess.check_output(["git", "diff"], cwd=repo, text=True)
+    patch_file = tmp_path / "fix.patch"
+    patch_file.write_text(patch_text, encoding="utf-8")
+    subprocess.run(["git", "checkout", "--", "app.py"], cwd=repo, check=True, capture_output=True)
+
+    tracker.upsert_disclosure(
+        disclosure_id="disc-01",
+        repo_full_name="org/sample_repo",
+        local_ref="SR-01",
+        title="Sample unsafe endpoint",
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:N/A:N",
+        cwe_ids=["CWE-862"],
+        status="submitted",
+        advisory_id="GHSA-0000-0000-0001",
+        patch_path=str(patch_file),
+        submitted_at="2026-01-01T00:00:00Z",
+        sla_days=90,
+    )
+
+    # Check SLA due_soon vs overdue
+    board_due = tracker.board(now_utc=datetime(2026, 3, 25, tzinfo=timezone.utc))
+    assert board_due["summary"]["due_soon_14d"] == 1
+    board_over = tracker.board(now_utc=datetime(2026, 4, 15, tzinfo=timezone.utc))
+    assert board_over["summary"]["overdue"] == 1
+
+    # Recheck while still vulnerable -> patch applies cleanly
+    rc1 = tracker.recheck_disclosure("disc-01", repo)
+    assert rc1["patch_applies"] is True
+    assert rc1["recheck_status"] == "still_unpatched"
+
+    # Upstream fixes file -> patch no longer applies
+    app_py.write_text("def endpoint():\n    return 'safe'\n", encoding="utf-8")
+    subprocess.run(["git", "commit", "-am", "upstream fix"], cwd=repo, check=True, capture_output=True)
+    rc2 = tracker.recheck_disclosure("disc-01", repo)
+    assert rc2["patch_applies"] is False
+    assert rc2["recheck_status"] == "patch_no_longer_applies_check_upstream_fix"
+
+
+def test_github_actions_auditor_and_sarif(tmp_path: Path) -> None:
+    wf_dir = tmp_path / ".github" / "workflows"
+    wf_dir.mkdir(parents=True)
+
+    vuln_wf = wf_dir / "pr_target_bad.yml"
+    vuln_wf.write_text(
+        """name: Unsafe PR Target
+on:
+  pull_request_target:
+permissions: write-all
+jobs:
+  triage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: thirdparty/custom-action@main
+      - name: Echo PR title
+        run: echo "${{ github.event.pull_request.title }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debug
+          path: .
+""",
+        encoding="utf-8",
+    )
+
+    safe_wf = wf_dir / "safe_ci.yml"
+    safe_wf.write_text(
+        """name: Safe CI
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11
+        with:
+          persist-credentials: false
+      - name: Safe Echo
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: echo "$PR_TITLE"
+""",
+        encoding="utf-8",
+    )
+
+    res = GitHubActionsAuditor().audit(tmp_path, repo_name="org/demo")
+    rule_ids = {f["rule_id"] for f in res["findings"]}
+    assert "GHA-001" in rule_ids  # pull_request_target + untrusted checkout
+    assert "GHA-002" in rule_ids  # untrusted expression in run:
+    assert "GHA-004" in rule_ids  # write-all
+    assert "GHA-005" in rule_ids  # unpinned third-party action
+    assert "GHA-006" in rule_ids  # artipacked
+    assert all(f["rel_path"] == ".github/workflows/pr_target_bad.yml" for f in res["findings"])
+
+    sarif_file = tmp_path / "gha.sarif.json"
+    sarif_res = export_sarif(res["findings"], output_path=sarif_file)
+    assert sarif_res["result_count"] == len(res["findings"])
+    loaded = json.loads(sarif_file.read_text(encoding="utf-8"))
+    assert loaded["version"] == "2.1.0"
+    assert loaded["runs"][0]["results"][0]["partialFingerprints"]["secResearchSymbol/v1"]
+
+
+def test_declarative_playbook_runner_end_to_end(tmp_path: Path) -> None:
+    db = ResearchDB(tmp_path / "pb.db")
+    repo = tmp_path / "mini_repo"
+    (repo / ".github" / "workflows").mkdir(parents=True)
+    (repo / ".github" / "workflows" / "ci.yml").write_text(
+        """on: [pull_request_target]
+jobs:
+  j:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+""",
+        encoding="utf-8",
+    )
+
+    sarif_out = tmp_path / "out.sarif.json"
+    runner = AuditPlaybookRunner(db)
+    run1 = runner.run(repo, repo_name="org/mini", sarif_output_path=sarif_out)
+    assert run1["actionable_findings_count"] >= 1
+    assert sarif_out.exists()
+    assert db.stats()["pipeline_runs"] == 1
+
+    # Mark GHA-001 as falsified_safe and re-run -> suppressed automatically!
+    gha001 = next(f for f in run1["top_actionable"] if f["rule_id"] == "GHA-001")
+    SymbolFingerprintRegistry(db).mark_status(
+        repo="org/mini",
+        rel_path=gha001["rel_path"],
+        symbol=gha001["symbol"],
+        rule_id="GHA-001",
+        status="falsified_safe",
+        source_tool="github_actions_auditor",
+        reason="Test suppression",
+    )
+    run2 = runner.run(repo, repo_name="org/mini")
+    assert run2["suppressed_falsified_count"] >= 1
+    assert not any(f["rule_id"] == "GHA-001" for f in run2["top_actionable"])
+
+
+def test_v23_mcp_tools_registered() -> None:
+    import mcp_server.sec_research_mcp as srv
+
+    for name in (
+        "auto_audit_github_actions",
+        "auto_run_playbook",
+        "auto_mark_seam_fingerprint",
+        "auto_disclosure_board",
+        "auto_disclosure_recheck",
+        "auto_export_github_advisory",
+    ):
+        assert hasattr(srv, name), f"Missing MCP tool: {name}"

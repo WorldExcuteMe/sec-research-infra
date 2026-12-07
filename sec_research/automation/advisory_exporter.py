@@ -253,6 +253,157 @@ def export_sarif(
     }
 
 
+# ── Human-CNA Style Linter (Empirical Benchmark: n=71 Published Advisories) ──
+
+_INTERNAL_JARGON_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("execution_first", re.compile(r"\bexecution[- ]first\b", re.IGNORECASE)),
+    ("tier_label", re.compile(r"\btier[- ]?[123]\b", re.IGNORECASE)),
+    ("oracle_jargon", re.compile(r"(?:`?(?:pytest|test|isolated)`?\s+oracle|\boracle\s+verified\b)", re.IGNORECASE)),
+    ("ast_outlier", re.compile(r"\bast\s+(?:guard\s+)?outlier\b", re.IGNORECASE)),
+    ("sibling_omission", re.compile(r"\bsibling\s+omission\b", re.IGNORECASE)),
+    ("internal_tier_enum", re.compile(r"\bL[123]_(?:UNIT_ORACLE|FRAMEWORK_INTEGRATION|REAL_STACK_E2E)\b")),
+    ("seam_jargon", re.compile(r"\bseam\s+(?:miner|expansion|fingerprint)\b", re.IGNORECASE)),
+)
+_MD_TABLE_RE = re.compile(r"^\|.+\|\s*\n\|[-: |]+\|", re.MULTILINE)
+_CODE_ANCHOR_RE = re.compile(r"(?:[A-Za-z0-9_./-]+\.(?:py|ts|tsx|js|jsx|go|rs|java|rb|php|c|cpp|h|yaml|yml|conf|template)(?::\d+(?:-\d+)?)?|`[^`]+:\d+`)")
+_METHOD_CALL_IN_TITLE_RE = re.compile(r"\b[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\(\)")
+_TITLE_META_PAREN_RE = re.compile(r"\((?:Sibling|Incomplete|Bypass|Variant|CVE-|GHSA-)[^)]*\)", re.IGNORECASE)
+
+
+def lint_advisory_style(
+    *,
+    title: str,
+    summary: str,
+    details_md: str,
+    poc_md: str,
+    impact: str,
+    patch_diff: str = "",
+) -> dict[str, Any]:
+    """Audit advisory conciseness & Human-CNA readiness against empirical GHSA/CNA benchmarks.
+
+    Empirical baselines (n=71 published advisories across open-webui, n8n, outline, directus, vite, grafana):
+      - Title length: median 79 chars (IQR 50-89); impact-first plain English without method calls/meta-parens.
+      - Body length:  median 349 words (IQR 194-531), median 36 lines.
+      - Markdown tables in body: 0/71 (avoid tables; use short prose + bullets).
+      - Internal research/AI framework jargon: 0 (keep maintainer-facing prose clean).
+    """
+    t = (title or "").strip()
+    s = (summary or "").strip()
+    d = (details_md or "").strip()
+    p = (poc_md or "").strip()
+    imp = (impact or "").strip()
+    diff_lines = [ln for ln in (patch_diff or "").strip().splitlines() if ln.strip()]
+
+    prose = "\n\n".join(part for part in (s, d, p, imp) if part)
+    # Exclude fenced diff blocks when counting prose words so concise code fixes aren't penalized
+    prose_no_diffs = re.sub(r"```diff\b.*?```", "", prose, flags=re.DOTALL | re.IGNORECASE)
+    body_words = len(prose_no_diffs.split())
+    body_lines = len(prose_no_diffs.splitlines())
+    summary_words = len(s.split())
+    title_chars = len(t)
+    title_words = len(t.split())
+
+    jargon_hits: list[str] = []
+    for name, rx in _INTERNAL_JARGON_PATTERNS:
+        if rx.search(t) or rx.search(prose):
+            jargon_hits.append(name)
+
+    has_table = bool(_MD_TABLE_RE.search(prose))
+    has_code_anchor = bool(_CODE_ANCHOR_RE.search(d) or _CODE_ANCHOR_RE.search(s))
+    has_repro = len(p.split()) >= 15
+
+    warnings: list[dict[str, str]] = []
+    if title_chars < 25:
+        warnings.append({"code": "title_too_short", "message": f"Title is {title_chars} chars; aim for 45-95 chars describing impact + component."})
+    elif title_chars > 100:
+        warnings.append({"code": "title_too_long", "message": f"Title is {title_chars} chars (CNA median is 79, P75 is 89); trim to <= 95 chars."})
+    if _METHOD_CALL_IN_TITLE_RE.search(t):
+        warnings.append({"code": "title_method_call_style", "message": "Avoid raw Class.method() calls in the title; lead with plain-English security impact and component."})
+    if _TITLE_META_PAREN_RE.search(t):
+        warnings.append({"code": "title_parenthetical_tag", "message": "Move parenthetical meta-tags like '(Sibling Omission of ...)' out of the title into Details."})
+    if summary_words > 110:
+        warnings.append({"code": "summary_too_long", "message": f"Summary is {summary_words} words; tighten to 2-4 crisp sentences (45-95 words)."})
+    if body_words > 550:
+        warnings.append({"code": "body_too_verbose", "message": f"Advisory prose is {body_words} words (published CNA median 349w, P75 531w); trim repetition while keeping root cause, preconditions, and PoC."})
+    if has_table:
+        warnings.append({"code": "markdown_table_in_body", "message": "Markdown tables rarely appear in published CNA advisories (0/71 sampled); prefer concise bullet points."})
+    if jargon_hits:
+        warnings.append({"code": "internal_ai_jargon", "message": f"Remove internal research/tooling terms from maintainer-facing text: {', '.join(jargon_hits)}."})
+    if len(diff_lines) > 45:
+        warnings.append({"code": "patch_diff_too_long", "message": f"Inline patch diff is {len(diff_lines)} lines; keep inline diff to <= 40 lines of minimal changed hunks."})
+    if not has_code_anchor:
+        warnings.append({"code": "missing_code_anchor", "message": "Include exact file:line anchors in Details so maintainers can verify immediately."})
+    if not has_repro:
+        warnings.append({"code": "missing_repro_steps", "message": "Proof of concept is too brief; include minimal concrete reproduction steps and observed vs expected result."})
+
+    return {
+        "cna_ready": len(warnings) == 0,
+        "warning_count": len(warnings),
+        "warnings": warnings,
+        "metrics": {
+            "title_chars": title_chars,
+            "title_words": title_words,
+            "summary_words": summary_words,
+            "body_words": body_words,
+            "body_lines": body_lines,
+            "patch_diff_lines": len(diff_lines),
+            "has_markdown_table": has_table,
+            "ai_jargon_hits": jargon_hits,
+            "has_code_anchor": has_code_anchor,
+            "has_repro_steps": has_repro,
+        },
+    }
+
+
+def lint_advisory_markdown_file(path: str | Path) -> dict[str, Any]:
+    """Lint a GitHub Draft Advisory submission sheet (or plain GHSA Markdown) for CNA style and 0-PII."""
+    fp = Path(path)
+    text = fp.read_text(encoding="utf-8", errors="replace")
+
+    def _extract_section(header_pat: str) -> str:
+        m = re.search(rf"^##\s+{header_pat}\s*\*?\s*\n(.*?)(?=^##\s+|\Z)", text, flags=re.MULTILINE | re.DOTALL | re.IGNORECASE)
+        if not m:
+            return ""
+        body = m.group(1).strip()
+        # Unwrap single outer fenced code block (```text or ````markdown) if present
+        fenced = re.match(r"^(`{3,4})[a-zA-Z0-9_-]*\n(.*?)\n\1\s*$", body, flags=re.DOTALL)
+        return fenced.group(2).strip() if fenced else body
+
+    title = _extract_section(r"(?:1\.\s*)?Title")
+    summary = _extract_section(r"(?:2\.\s*)?Summary")
+    details = _extract_section(r"(?:3\.\s*)?Details")
+    poc = _extract_section(r"(?:4\.\s*)?(?:Proof of concept|PoC)")
+    impact = _extract_section(r"(?:5\.\s*)?Impact")
+
+    # Extract optional inline diff block from details
+    diff_blocks = re.findall(r"```diff\n(.*?)```", details, flags=re.DOTALL)
+    patch_diff = "\n".join(diff_blocks)
+
+    if not title:
+        # Fallback for plain markdown advisory starting with `# Title`
+        m_h1 = re.search(r"^#\s+(.+)$", text, flags=re.MULTILINE)
+        title = m_h1.group(1).strip() if m_h1 else fp.stem
+        if not (summary or details or poc or impact):
+            details = text
+
+    style = lint_advisory_style(
+        title=title,
+        summary=summary,
+        details_md=details,
+        poc_md=poc,
+        impact=impact,
+        patch_diff=patch_diff,
+    )
+    pii = audit_pii_and_secrets(text)
+    return {
+        "file": str(fp),
+        "title": title,
+        "style": style,
+        "pii_audit": pii,
+        "overall_ready": style["cna_ready"] and pii["clean"],
+    }
+
+
 # ── 1-to-1 GitHub Draft Security Advisory Renderer ───────────────────────────
 
 _CWE_RE = re.compile(r"^CWE-\d{1,5}$")
@@ -274,17 +425,20 @@ def render_github_advisory(
     ecosystem: str = "Other",
     package_name: str = "",
     patch_diff: str = "",
+    preconditions: list[str] | None = None,
+    not_affected: str = "",
     evidence_id: str = "",
     evidence_sha256: str = "",
     ai_assisted: bool = True,
     verification_tier: str = "L1_UNIT_ORACLE",
     enforce_verification_gate: bool = False,
+    strict_cna_style: bool = False,
     repo_path: str | Path | None = None,
     claimed_routes: list[str] | None = None,
     extra_forbidden_terms: list[str] | None = None,
     output_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Render a 0-PII GitHub Draft Security Advisory form sheet with auto CVSS, 4-backtick fences, and optional L1/L2/L3 gate."""
+    """Render a concise, Human-CNA-aligned 0-PII GitHub Draft Security Advisory form sheet."""
     cvss = calculate_cvss31(cvss_vector)
     normalized_cwes: list[str] = []
     for cwe in cwe_ids:
@@ -314,23 +468,50 @@ def render_github_advisory(
 
     full_details = details_md.strip()
     if patch_diff.strip():
-        full_details += "\n\n### Recommended Fix (Verified Minimal Patch)\n\n```diff\n" + patch_diff.strip() + "\n```"
+        full_details += "\n\n### Suggested Fix\n\n```diff\n" + patch_diff.strip() + "\n```"
+
+    impact_parts: list[str] = [impact.strip()]
+    if preconditions:
+        pre_lines = "\n".join(f"- {item.strip()}" for item in preconditions if item.strip())
+        if pre_lines:
+            impact_parts.append("Preconditions:\n" + pre_lines)
+    if not_affected.strip():
+        impact_parts.append("Not affected: " + not_affected.strip())
+    full_impact = "\n\n".join(p for p in impact_parts if p)
+
+    style_report = lint_advisory_style(
+        title=title,
+        summary=summary,
+        details_md=full_details,
+        poc_md=poc_md,
+        impact=full_impact,
+        patch_diff=patch_diff,
+    )
+    if strict_cna_style and not style_report["cna_ready"]:
+        raise ValueError(f"CNA Style Linter blocked advisory export: {style_report['warnings']}")
 
     cwe_lines = "\n".join(f"- `{c}`" for c in normalized_cwes)
     ev_line = (
-        f"- **Local Verification Evidence**: `{evidence_id}` (SHA-256 `{evidence_sha256}`)\n"
+        f"- **Local Evidence**: `{evidence_id}` (SHA-256 `{evidence_sha256}`)\n"
         if evidence_id
         else ""
+    )
+    m = style_report["metrics"]
+    style_status = "PASS" if style_report["cna_ready"] else f"WARN ({style_report['warning_count']})"
+    style_line = (
+        f"- **CNA Style Lint**: `{style_status}` "
+        f"(Title `{m['title_chars']}ch` | Prose `{m['body_words']}w` | AI-jargon `{len(m['ai_jargon_hits'])}` | Tables `{int(m['has_markdown_table'])}`)\n"
     )
     ai_box = "☑" if ai_assisted else "☐"
 
     rendered = (
-        f"# GitHub Draft Security Advisory Submission Sheet — {local_ref}\n\n"
-        f"- **Submission Portal**: `{portal_url}`\n"
-        f"- **Target**: `{repo_full_name}` (`HEAD {target_commit}`, `{target_version}`)\n"
+        f"# GitHub Draft Security Advisory — {local_ref}\n\n"
+        f"> **Local Checklist (do not paste above the divider)**\n"
+        f"- **Portal**: `{portal_url}`\n"
+        f"- **Target**: `{repo_full_name}` (`{target_version}`, `HEAD {target_commit}`)\n"
         f"- **Verification Tier**: `{verification_tier}`\n"
         f"{ev_line}"
-        f"- **Copy Tip**: Open in Markdown Preview (`Ctrl+Shift+V`) and click the code-block **Copy** button on `Details` and `Proof of concept` so inner fenced blocks render cleanly on GitHub.\n\n"
+        f"{style_line}\n"
         f"---\n\n"
         f"## 1. Title *\n\n"
         f"```text\n{title.strip()}\n```\n\n"
@@ -341,15 +522,15 @@ def render_github_advisory(
         f"## 4. Proof of concept *\n\n"
         f"````markdown\n{poc_md.strip()}\n````\n\n"
         f"## 5. Impact *\n\n"
-        f"```text\n{impact.strip()}\n```\n\n"
+        f"```text\n{full_impact}\n```\n\n"
         f"## 6. Affected products\n\n"
         f"- **Ecosystem**: `{ecosystem}`\n"
         f"- **Package name**: `{pkg}`\n"
         f"- **Affected versions**: `{target_version} (HEAD {target_commit})`\n"
         f"- **Patched versions**: *(leave blank)*\n\n"
         f"## 7. Severity\n\n"
-        f"- **Severity dropdown**: `{cvss['severity']}` (**{cvss['score']:.1f}**)\n"
-        f"- **CVSS v3.1 Vector string**: `{cvss['vector']}`\n\n"
+        f"- **Severity**: `{cvss['severity']}` (**{cvss['score']:.1f}**)\n"
+        f"- **CVSS v3.1**: `{cvss['vector']}`\n\n"
         f"## 8. Weaknesses (CWE)\n\n"
         f"{cwe_lines}\n\n"
         f"## 9. AI Disclosure Checkbox\n\n"
@@ -376,6 +557,7 @@ def render_github_advisory(
         "cwe_ids": normalized_cwes,
         "verification_tier": verification_tier,
         "verification_gate": gate_report,
+        "style_lint": style_report,
         "pii_audit": pii_report,
         "output_path": written_path,
         "markdown": rendered,

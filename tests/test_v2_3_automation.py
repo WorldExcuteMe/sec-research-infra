@@ -407,3 +407,76 @@ def test_verification_gate_and_blindspot_auditor(tmp_path: Path) -> None:
             repo_path=tmp_path,
             claimed_routes=["GET /v1/workflows/run/<workflow_run_id>/events"],
         )
+
+
+def test_human_cna_style_linter_and_strict_mode(tmp_path: Path) -> None:
+    from sec_research.automation.advisory_exporter import (
+        lint_advisory_markdown_file,
+        lint_advisory_style,
+    )
+
+    # 1. Verbose / AI-jargon / table / overlong title gets flagged
+    bad = lint_advisory_style(
+        title="RunJobService.start() stores unverified followed_run_id in Redis before authorization (Sibling Omission of CVE-2026-0001)",
+        summary="This Execution-First Tier-1 finding was confirmed via an isolated pytest oracle and AST outlier scan.",
+        details_md="| ColA | ColB |\n|---|---|\n| 1 | 2 |\nNo anchor here.",
+        poc_md="Run test.",
+        impact="Bad impact.",
+    )
+    assert bad["cna_ready"] is False
+    codes = {w["code"] for w in bad["warnings"]}
+    assert "title_too_long" in codes
+    assert "title_method_call_style" in codes
+    assert "title_parenthetical_tag" in codes
+    assert "markdown_table_in_body" in codes
+    assert "internal_ai_jargon" in codes
+    assert "missing_code_anchor" in codes
+    assert "missing_repro_steps" in codes
+
+    # 2. Crisp Human-CNA advisory passes cleanly and renders with preconditions + not_affected
+    out = tmp_path / "FORM-SUBMISSION-CLEAN.md"
+    res = render_github_advisory(
+        local_ref="OW-01",
+        repo_full_name="org/demo",
+        target_version="1.2.0",
+        target_commit="abc12345",
+        title="Unvalidated Host header in end-user OAuth redirects authorization codes externally",
+        summary=(
+            "End-user OAuth initiation derives the stored callback origin from Flask's request.url_root instead of a "
+            "configured server origin. Under the default Nginx proxy configuration, a non-canonical Host header causes "
+            "the trusted callback endpoint to redirect OAuth codes to an external origin."
+        ),
+        details_md=(
+            "In `api/controllers/web/connection_oauth.py:87`, `callback_url` is built from `request.url_root`. "
+            "Default `docker/nginx/proxy.conf.template:3` forwards the raw Host header and Flask `TRUSTED_HOSTS` is unset. "
+            "On completion, `api/services/end_user_connection_oauth_adapters.py:94` reads the route with `redis_client.get` "
+            "instead of single-use `getdel`, allowing repeated redirects during the 5-minute TTL."
+        ),
+        poc_md=(
+            "1. Start the default Nginx + API stack with `APP_WEB_URL=https://app.example`.\n"
+            "2. Send `POST /api/connections/oauth/authorization-url` with `Host: external.example`.\n"
+            "3. Complete callback `GET /console/api/oauth/plugin/org/tool/callback?code=TEST&state=<state>` on the real host.\n"
+            "4. Observed: HTTP 302 redirects to `http://external.example/...?code=TEST`; repeating step 3 redirects again.\n"
+            "5. Expected: Redirects only to `APP_WEB_URL` and returns 404 on replay."
+        ),
+        impact="An external actor can receive third-party OAuth authorization codes for an end-user connection.",
+        preconditions=[
+            "Reverse proxy forwards client Host header (default Docker Nginx template).",
+            "Flask TRUSTED_HOSTS is unset (default).",
+        ],
+        not_affected="Deployments enforcing a canonical Host header at the proxy or setting Flask TRUSTED_HOSTS.",
+        cvss_vector="CVSS:3.1/AV:N/AC:L/PR:L/UI:R/S:C/C:H/I:L/A:N",
+        cwe_ids=["CWE-601"],
+        patch_diff="- callback_url=request.url_root + '/api/connections/oauth'\n+ callback_url=_trusted_callback_base()",
+        strict_cna_style=True,
+        output_path=out,
+    )
+    assert res["style_lint"]["cna_ready"] is True
+    assert "Preconditions:" in res["markdown"]
+    assert "Not affected:" in res["markdown"]
+
+    file_lint = lint_advisory_markdown_file(out)
+    assert file_lint["overall_ready"] is True
+    assert file_lint["style"]["cna_ready"] is True
+    assert file_lint["pii_audit"]["clean"] is True
+

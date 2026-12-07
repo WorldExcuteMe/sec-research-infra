@@ -12,6 +12,8 @@ from sec_research.automation.advisory_exporter import (
     audit_pii_and_secrets,
     calculate_cvss31,
     export_sarif,
+    lint_advisory_markdown_file,
+    lint_advisory_style,
     render_github_advisory,
 )
 from sec_research.automation.gha_auditor import GitHubActionsAuditor
@@ -32,6 +34,8 @@ __all__ = [
     "calculate_cvss31",
     "audit_pii_and_secrets",
     "export_sarif",
+    "lint_advisory_style",
+    "lint_advisory_markdown_file",
     "render_github_advisory",
     "compute_symbol_fingerprint",
     "SymbolFingerprintRegistry",

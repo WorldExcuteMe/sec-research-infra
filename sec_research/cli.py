@@ -81,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
     p_bs.add_argument("repo_path")
     p_bs.add_argument("--route", action="append", default=None)
     p_bs.add_argument("--file", action="append", default=None)
+    p_la = sub.add_parser("lint-advisory")
+    p_la.add_argument("advisory_path")
     p_abc = sub.add_parser("abc-benchmark")
     p_abc.add_argument("--rounds", type=int, default=2)
     sub.add_parser("health")
@@ -204,6 +206,9 @@ def main(argv: list[str] | None = None) -> int:
     elif args.cmd == "blindspot-audit":
         from sec_research.automation.verification_gate import DeploymentBlindSpotAuditor
         print(json.dumps(DeploymentBlindSpotAuditor().audit(args.repo_path, claimed_routes=args.route, target_files=args.file), indent=2, ensure_ascii=False))
+    elif args.cmd == "lint-advisory":
+        from sec_research.automation.advisory_exporter import lint_advisory_markdown_file
+        print(json.dumps(lint_advisory_markdown_file(args.advisory_path), indent=2, ensure_ascii=False))
     elif args.cmd == "abc-benchmark":
         from sec_research.frontier.abc_benchmark import run_abc_benchmark
         print(json.dumps(run_abc_benchmark(db, rounds=args.rounds), indent=2, ensure_ascii=False))

@@ -37,7 +37,8 @@ GUARD_NAME_RE = re.compile(
     r"check|verify|validate|assert|require|enforce|allowlist|whitelist|blocklist|"
     r"normalize|canonical|sanitize|is_safe|is_internal|is_trusted|can_manage|can_access|"
     r"has_perm|has_object|filter_for_user|get_object_or_404|select_for_update|atomic|"
-    r"csrf|rate_limit|throttle|revoke|constant_time|compare_digest|signature|audience|issuer)",
+    r"csrf|rate_limit|throttle|revoke|constant_time|compare_digest|signature|audience|issuer|"
+    r"setup_required|account_initialization_required|is_admin|is_editor|get_app_model|get_dataset)",
     re.IGNORECASE,
 )
 
@@ -53,6 +54,7 @@ PYTHON_VIEW_BASES = (
     "ViewSet", "ModelViewSet", "ReadOnlyModelViewSet", "GenericViewSet",
     "APIView", "GenericAPIView", "View", "StageView", "ChallengeStageView",
     "FlowExecutorView", "PolicyView", "RedirectView", "TemplateView",
+    "Resource", "MethodView", "BaseResource", "AppResource", "DatasetResource",
 )
 
 PYTHON_HANDLER_METHODS = frozenset({
@@ -379,7 +381,7 @@ def _analyze_python_files(root: Path, max_files: int) -> list[dict[str, Any]]:
                     if isinstance(stmt, ast.Assign):
                         for tgt in stmt.targets:
                             tname = _ast_expr_name(tgt)
-                            if tname in ("permission_classes", "authentication_classes", "rbac_permissions", "filter_backends"):
+                            if tname in ("permission_classes", "authentication_classes", "rbac_permissions", "filter_backends", "method_decorators"):
                                 is_view_class = True
                                 if isinstance(stmt.value, (ast.List, ast.Tuple)):
                                     vals = [_ast_expr_name(elt) for elt in stmt.value.elts if _ast_expr_name(elt)]
@@ -439,7 +441,7 @@ def _analyze_python_files(root: Path, max_files: int) -> list[dict[str, Any]]:
                             cn = _ast_expr_name(sub.func)
                             if cn:
                                 calls.append(cn)
-                        elif isinstance(sub, ast.Attribute) and sub.attr in ("is_authenticated", "is_superuser", "is_staff", "pending_user"):
+                        elif isinstance(sub, ast.Attribute) and sub.attr in ("is_authenticated", "is_superuser", "is_staff", "pending_user", "current_tenant_id", "is_admin_or_owner", "is_editor"):
                             calls.append(sub.attr)
 
                     if _has_fail_open_except(stmt):

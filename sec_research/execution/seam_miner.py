@@ -356,7 +356,7 @@ class PatchSiblingExpander:
         scan = FreshPRZeroDayDeltaScanner().scan(str(repo_path), since_days=since_days, limit=40, min_score=2.0)
         sec_commits = [
             c for c in scan.get("candidates", [])
-            if c.get("strategy") == "incomplete_fix_hunt"
+            if c.get("incomplete_fix_hunt")
         ][:max_commits]
 
         expansions: list[dict[str, Any]] = []

@@ -83,8 +83,124 @@ def main(argv: list[str] | None = None) -> int:
     p_bs.add_argument("--file", action="append", default=None)
     p_la = sub.add_parser("lint-advisory")
     p_la.add_argument("advisory_path")
+    p_la.add_argument("--archetype", default=None)
+    p_lb = sub.add_parser("lint-batch")
+    p_lb.add_argument("target_dir")
+    p_rb = sub.add_parser("report-brief")
+    p_rb.add_argument("--cwe", action="append", default=[])
+    p_rb.add_argument("--title", default="")
+    p_rb.add_argument("--summary", default="")
+    p_rb.add_argument("--repo-hint", default="")
+    p_rb.add_argument("--limit", type=int, default=2)
+    p_se = sub.add_parser("sync-exemplars")
+    p_se.add_argument("--online", action="store_true")
+    p_se.add_argument("--repo", action="append", default=None)
+    p_pm = sub.add_parser("preauth-map")
+    p_pm.add_argument("repo_path")
+    p_pm.add_argument("--subpath", default=None)
+    p_pm.add_argument("--top", type=int, default=30)
+    p_sc = sub.add_parser("sync-critical-corpus")
+    p_sc.add_argument("--online", action="store_true")
+    p_sc.add_argument("--repo", action="append", default=None)
+    p_cp = sub.add_parser("critical-patterns")
+    p_cp.add_argument("--entry", default=None)
+    p_cp.add_argument("--boundary", default=None)
+    p_cp.add_argument("--sink", default=None)
+    p_cp.add_argument("--query", default="")
+    p_cp.add_argument("--limit", type=int, default=10)
+    p_rb2 = sub.add_parser("rsi-benchmark")
+    p_rb2.add_argument("--pack", choices=["v1", "v2"], default="v2")
+    p_rt = sub.add_parser("rsi-trial")
+    p_rt.add_argument("rule_pack_json")
+    p_rt.add_argument("--name", default="critical_static")
+    p_rt.add_argument("--version", default="challenger")
+    p_rl = sub.add_parser("rsi-leaderboard")
+    p_rl.add_argument("--name", default=None)
+    p_tf = sub.add_parser("triage-feedback")
+    p_tf.add_argument("--repo", required=True)
+    p_tf.add_argument("--outcome", required=True, choices=["accepted", "downgraded", "rejected_informative", "duplicate"])
+    p_tf.add_argument("--reason", required=True)
+    p_tf.add_argument("--cwe", action="append", default=[])
+    p_tf.add_argument("--disclosure-id", default="")
+    p_tf.add_argument("--submitted-severity", default="")
+    p_tf.add_argument("--final-severity", default="")
+    sub.add_parser("falsifier-rules")
+    p_ss = sub.add_parser("sink-slice")
+    p_ss.add_argument("repo_path")
+    p_ss.add_argument("--subpath", default=None)
+    p_ss.add_argument("--max-depth", type=int, default=5)
+    p_ss.add_argument("--top", type=int, default=25)
+    p_rc = sub.add_parser("risk-compose")
+    p_rc.add_argument("findings_json")
+    p_rc.add_argument("--repo-path", default=None)
+    p_pq = sub.add_parser("parser-qa")
+    p_pq.add_argument("--cases-json", default=None)
     p_abc = sub.add_parser("abc-benchmark")
     p_abc.add_argument("--rounds", type=int, default=2)
+    p_pag = sub.add_parser("pre-audit-gate")
+    p_pag.add_argument("--target", required=True)
+    p_pag.add_argument("--ecosystem", default="web2", choices=["web2", "defi_evm"])
+    p_pag.add_argument("--repo-path", default=None)
+    p_pag.add_argument("--online", action="store_true")
+    p_tl = sub.add_parser("target-ledger")
+    p_tl.add_argument("--action", default="summary", choices=["summary", "lookup", "record", "seed"])
+    p_tl.add_argument("--target", default="")
+    p_tl.add_argument("--ecosystem", default="web2")
+    p_tl.add_argument("--status", default="audited_clean")
+    p_tl.add_argument("--cvss", type=float, default=None)
+    p_tl.add_argument("--summary", default="")
+    p_tl.add_argument("--reason", default="")
+    p_rq = sub.add_parser("reasoning-query")
+    p_rq.add_argument("--domain", default="")
+    p_rq.add_argument("--query", default="")
+    p_rq.add_argument("--level", default=None)
+    p_rq.add_argument("--limit", type=int, default=6)
+    p_rd = sub.add_parser("reasoning-distill")
+    p_rd.add_argument("--domain", required=True)
+    p_rd.add_argument("--outcome", default="success")
+    p_rd.add_argument("--title", required=True)
+    p_rd.add_argument("--principle", required=True)
+    p_rd.add_argument("--when", required=True)
+    p_rd.add_argument("--when-not", required=True)
+    p_rd.add_argument("--level", default="meta_question")
+    p_rd.add_argument("--proof-obligation", default="")
+    p_icp = sub.add_parser("icp-scaffold")
+    p_icp.add_argument("--repo", required=True)
+    p_icp.add_argument("--boundary", required=True)
+    p_icp.add_argument("--invariant", default="")
+    p_icp.add_argument("--commit", default="")
+    p_cna = sub.add_parser("cloud-native-audit")
+    p_cna.add_argument("repo_path")
+    p_cna.add_argument("--subpath", default=None)
+    p_cna.add_argument("--top", type=int, default=30)
+    p_dfd = sub.add_parser("defi-fork-diff")
+    p_dfd.add_argument("upstream_dir")
+    p_dfd.add_argument("target_dir")
+    p_di = sub.add_parser("defi-invariants")
+    p_di.add_argument("--protocol", default="TargetProtocol")
+    p_di.add_argument("--contract", default="TargetContract")
+    p_di.add_argument("--invariants", action="append", default=None)
+    p_di.add_argument("--output", default=None)
+    p_ii = sub.add_parser("industry-intel")
+    p_ii.add_argument("--action", default="query", choices=["seed", "sync", "query"])
+    p_ii.add_argument("--org", default="")
+    p_ii.add_argument("--query", default="")
+    p_ii.add_argument("--online", action="store_true")
+    p_ii.add_argument("--limit", type=int, default=15)
+    p_re = sub.add_parser("rubric-eval")
+    p_re.add_argument("--title", required=True)
+    p_re.add_argument("--description-file", required=True)
+    p_re.add_argument("--cvss", required=True)
+    p_re.add_argument("--tier", default="L2_5_MINIMAL_HERMETIC_STACK")
+    p_re.add_argument("--verdict-json", default=None)
+    p_re.add_argument("--scores-json", default=None)
+    p_vh = sub.add_parser("validator-handoff")
+    p_vh.add_argument("--repo", required=True)
+    p_vh.add_argument("--commit", required=True)
+    p_vh.add_argument("--draft-path", required=True)
+    p_vh.add_argument("--repo-path", default="")
+    p_vh.add_argument("--cvss", default="")
+    p_vh.add_argument("--facts", default="")
     sub.add_parser("health")
     sub.add_parser("skills-sync")
     sub.add_parser("sync-silent-fixes")
@@ -208,10 +324,195 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(DeploymentBlindSpotAuditor().audit(args.repo_path, claimed_routes=args.route, target_files=args.file), indent=2, ensure_ascii=False))
     elif args.cmd == "lint-advisory":
         from sec_research.automation.advisory_exporter import lint_advisory_markdown_file
-        print(json.dumps(lint_advisory_markdown_file(args.advisory_path), indent=2, ensure_ascii=False))
+        print(json.dumps(lint_advisory_markdown_file(args.advisory_path, archetype=args.archetype), indent=2, ensure_ascii=False))
+    elif args.cmd == "lint-batch":
+        from sec_research.automation.report_architect import lint_batch_diversity
+        print(json.dumps(lint_batch_diversity(args.target_dir), indent=2, ensure_ascii=False))
+    elif args.cmd == "report-brief":
+        from sec_research.automation.report_architect import ExemplarAdvisoryStore
+        print(json.dumps(
+            ExemplarAdvisoryStore(db).build_writing_brief(
+                cwe_ids=args.cwe, title=args.title, summary=args.summary,
+                repo_hint=args.repo_hint, exemplar_limit=args.limit,
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "sync-exemplars":
+        from sec_research.automation.report_architect import ExemplarAdvisoryStore
+        store = ExemplarAdvisoryStore(db)
+        res = store.sync_from_github(repos=args.repo) if args.online else store.seed_from_json()
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "preauth-map":
+        from sec_research.execution.preauth_reachability import PreAuthReachabilityMapper
+        print(json.dumps(PreAuthReachabilityMapper().analyze(args.repo_path, subpath=args.subpath, top_leads=args.top), indent=2, ensure_ascii=False))
+    elif args.cmd == "sync-critical-corpus":
+        from sec_research.intel.critical_corpus import CriticalCorpusStore
+        store = CriticalCorpusStore(db)
+        res = store.sync_from_github(repos=args.repo) if args.online else store.seed_from_json()
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "critical-patterns":
+        from sec_research.intel.critical_corpus import CriticalCorpusStore
+        print(json.dumps(CriticalCorpusStore(db).query_patterns(entry_surface=args.entry, boundary_crossed=args.boundary, sink_category=args.sink, query=args.query, limit=args.limit), indent=2, ensure_ascii=False))
+    elif args.cmd == "rsi-benchmark":
+        from sec_research.eval.rsi_arena import BASELINE_RULE_PACK_V1, ENHANCED_RULE_PACK_V2, RSIArena
+        pack = BASELINE_RULE_PACK_V1 if args.pack == "v1" else ENHANCED_RULE_PACK_V2
+        arena = RSIArena(db)
+        print(json.dumps({"train": arena.evaluate_rule_pack(pack, split="train"), "holdout": arena.evaluate_rule_pack(pack, split="holdout")}, indent=2, ensure_ascii=False))
+    elif args.cmd == "rsi-trial":
+        from pathlib import Path
+        from sec_research.eval.rsi_arena import RSIArena
+        pack = json.loads(Path(args.rule_pack_json).read_text(encoding="utf-8"))
+        print(json.dumps(RSIArena(db).run_challenger_trial(detector_name=args.name, version_tag=args.version, rule_pack=pack), indent=2, ensure_ascii=False))
+    elif args.cmd == "rsi-leaderboard":
+        from sec_research.eval.rsi_arena import RSIArena
+        print(json.dumps(RSIArena(db).leaderboard(detector_name=args.name), indent=2, ensure_ascii=False))
+    elif args.cmd == "triage-feedback":
+        from sec_research.eval.adversarial_courtroom import TriageFeedbackCompiler
+        print(json.dumps(TriageFeedbackCompiler(db).record_outcome(
+            repo=args.repo, outcome=args.outcome, maintainer_reason=args.reason,
+            cwe_ids=args.cwe, disclosure_id=args.disclosure_id,
+            submitted_severity=args.submitted_severity, final_severity=args.final_severity,
+        ), indent=2, ensure_ascii=False))
+    elif args.cmd == "falsifier-rules":
+        from sec_research.eval.adversarial_courtroom import TriageFeedbackCompiler
+        print(json.dumps(TriageFeedbackCompiler(db).list_rules(), indent=2, ensure_ascii=False))
+    elif args.cmd == "sink-slice":
+        from sec_research.execution.sink_first_slicer import SinkFirstReverseSlicer
+        print(json.dumps(SinkFirstReverseSlicer().analyze(args.repo_path, subpath=args.subpath, max_depth=args.max_depth, top_slices=args.top), indent=2, ensure_ascii=False))
+    elif args.cmd == "risk-compose":
+        from pathlib import Path
+        from sec_research.execution.risk_chain_analyzer import ArchitecturalRiskComposer
+        findings_data = json.loads(Path(args.findings_json).read_text(encoding="utf-8"))
+        print(json.dumps(ArchitecturalRiskComposer().compose(findings=findings_data, repo_path=args.repo_path), indent=2, ensure_ascii=False))
+    elif args.cmd == "parser-qa":
+        from pathlib import Path
+        from sec_research.execution.parser_consistency_qa import ParserConsistencyQA
+        cases = json.loads(Path(args.cases_json).read_text(encoding="utf-8")) if args.cases_json else None
+        print(json.dumps(ParserConsistencyQA().run_consistency_audit(cases=cases), indent=2, ensure_ascii=False))
     elif args.cmd == "abc-benchmark":
         from sec_research.frontier.abc_benchmark import run_abc_benchmark
         print(json.dumps(run_abc_benchmark(db, rounds=args.rounds), indent=2, ensure_ascii=False))
+    elif args.cmd == "pre-audit-gate":
+        from sec_research.automation.pre_audit_gate import PreAuditROIGate
+        print(json.dumps(
+            PreAuditROIGate(db).evaluate(
+                args.target, ecosystem=args.ecosystem, repo_path=args.repo_path, check_online=args.online
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "target-ledger":
+        from sec_research.automation.pre_audit_gate import AuditTargetLedger
+        ledger = AuditTargetLedger(db)
+        if args.action == "seed":
+            res = ledger.seed_from_registry_markdown()
+        elif args.action == "lookup":
+            res = ledger.lookup(args.target, ecosystem=args.ecosystem or None)
+        elif args.action == "record":
+            res = ledger.record(
+                repo_or_protocol=args.target, ecosystem=args.ecosystem, status=args.status,
+                highest_cvss=args.cvss, findings_summary=args.summary, exclusion_reason=args.reason,
+            )
+        else:
+            res = ledger.summary()
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "reasoning-query":
+        from sec_research.frontier.reasoning_bank import ReasoningBank
+        print(json.dumps(
+            ReasoningBank(db).query_strategies(
+                domain=args.domain, query=args.query, abstraction_level=args.level, limit=args.limit
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "reasoning-distill":
+        from sec_research.frontier.reasoning_bank import ReasoningBank
+        print(json.dumps(
+            ReasoningBank(db).distill_experience(
+                domain=args.domain, outcome=args.outcome, title=args.title,
+                principle=args.principle, when_to_apply=args.when, when_not_to_apply=args.when_not,
+                abstraction_level=args.level, proof_obligation=args.proof_obligation,
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "icp-scaffold":
+        from sec_research.execution.icp_engine import InformalCorrectnessProofEngine
+        print(json.dumps(
+            InformalCorrectnessProofEngine(db).scaffold_proof(
+                repo=args.repo, boundary_name=args.boundary,
+                stated_invariant=args.invariant, target_commit=args.commit,
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "cloud-native-audit":
+        from sec_research.execution.cloud_native_auditor import CloudNativeCriticalAuditor
+        print(json.dumps(
+            CloudNativeCriticalAuditor().analyze(args.repo_path, subpath=args.subpath, top_leads=args.top),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "defi-fork-diff":
+        from sec_research.defi.evm_engine import ForkDifferentialAnalyzer
+        print(json.dumps(
+            ForkDifferentialAnalyzer().diff_directories(args.upstream_dir, args.target_dir),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "defi-invariants":
+        from sec_research.defi.evm_engine import generate_foundry_invariant_harness
+        print(json.dumps(
+            generate_foundry_invariant_harness(
+                protocol_name=args.protocol, contract_name=args.contract,
+                invariant_ids=args.invariants, output_path=args.output,
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "industry-intel":
+        from sec_research.intel.industry_feeds import IndustryIntelConnector
+        conn = IndustryIntelConnector(db)
+        if args.action == "seed":
+            res = conn.seed_from_json()
+        elif args.action == "sync":
+            res = conn.sync_feeds(online=args.online)
+        else:
+            res = {"items": conn.query_items(org=args.org, query=args.query, limit=args.limit)}
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif args.cmd == "rubric-eval":
+        from pathlib import Path
+        from sec_research.eval.rubric_v3 import evaluate_universal_rubric
+        desc = Path(args.description_file).read_text(encoding="utf-8")
+        verdict = json.loads(Path(args.verdict_json).read_text(encoding="utf-8")) if args.verdict_json else None
+        scores = json.loads(Path(args.scores_json).read_text(encoding="utf-8")) if args.scores_json else None
+        print(json.dumps(
+            evaluate_universal_rubric(
+                title=args.title,
+                description_md=desc,
+                cvss_vector=args.cvss,
+                verification_tier=args.tier,
+                validator_verdict=verdict,
+                dimension_scores=scores,
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
+    elif args.cmd == "validator-handoff":
+        from sec_research.eval.rubric_v3 import build_clean_validator_handoff
+        print(json.dumps(
+            build_clean_validator_handoff(
+                repo=args.repo,
+                target_commit=args.commit,
+                draft_path=args.draft_path,
+                local_repo_path=args.repo_path,
+                claimed_cvss_vector=args.cvss,
+                summary_facts=args.facts,
+            ),
+            indent=2,
+            ensure_ascii=False,
+        ))
     elif args.cmd == "health":
         from sec_research.env.health_check import run_health_check
         print(json.dumps(run_health_check(db), indent=2, ensure_ascii=False))

@@ -589,18 +589,20 @@ def auto_export_github_advisory(
     target_version: str,
     target_commit: str,
     title: str,
-    summary: str,
-    details_md: str,
-    poc_md: str,
-    impact: str,
     cvss_vector: str,
     cwe_ids: list[str],
+    summary: str = "",
+    details_md: str = "",
+    poc_md: str = "",
+    impact: str = "",
+    description_md: str = "",
+    archetype: str = "",
     patch_diff: str = "",
     evidence_id: str = "",
     evidence_sha256: str = "",
     output_path: str | None = None,
 ) -> str:
-    """Render a 1-to-1 GitHub Draft Security Advisory sheet with exact programmatic CVSS v3.1 scoring, 4-backtick fences, and fail-closed 0-PII/secret gate."""
+    """Render a 1-to-1 GitHub Draft Security Advisory sheet (supports Archetype-Driven single-Description mode via description_md, exact CVSS v3.1 scoring, and fail-closed 0-PII/secret gate)."""
     from sec_research.automation.advisory_exporter import render_github_advisory
     return _ok(
         render_github_advisory(
@@ -613,6 +615,8 @@ def auto_export_github_advisory(
             details_md=details_md,
             poc_md=poc_md,
             impact=impact,
+            description_md=description_md,
+            archetype=archetype,
             cvss_vector=cvss_vector,
             cwe_ids=cwe_ids,
             patch_diff=patch_diff,
@@ -621,6 +625,44 @@ def auto_export_github_advisory(
             output_path=output_path,
         )
     )
+
+
+@mcp.tool()
+def auto_report_writing_brief(
+    cwe_ids: list[str],
+    title: str = "",
+    summary: str = "",
+    details: str = "",
+    repo_hint: str = "",
+    exemplar_limit: int = 2,
+) -> str:
+    """Classify a vulnerability into its Narrative Archetype and retrieve curated real-world published human GHSA exemplars from SQLite to guide non-formulaic advisory writing."""
+    from sec_research.automation.report_architect import ExemplarAdvisoryStore
+    return _ok(
+        ExemplarAdvisoryStore(_db).build_writing_brief(
+            cwe_ids=cwe_ids,
+            title=title,
+            summary=summary,
+            details=details,
+            repo_hint=repo_hint,
+            exemplar_limit=exemplar_limit,
+        )
+    )
+
+
+@mcp.tool()
+def auto_lint_advisory_batch(target_dir_or_files: str | list[str]) -> str:
+    """Audit a batch of draft advisories for cookie-cutter structural homogenization (heading Jaccard similarity, boilerplate repetition, word-count cadence) plus per-file CNA style and 0-PII readiness."""
+    from sec_research.automation.report_architect import lint_batch_diversity
+    return _ok(lint_batch_diversity(target_dir_or_files))
+
+
+@mcp.tool()
+def auto_sync_exemplar_advisories(online: bool = False, repos: list[str] | None = None) -> str:
+    """Seed curated real-world human GHSA exemplars into SQLite+FTS5 from local seed JSON, or refresh live from GitHub public security-advisories API when online=True."""
+    from sec_research.automation.report_architect import ExemplarAdvisoryStore
+    store = ExemplarAdvisoryStore(_db)
+    return _ok(store.sync_from_github(repos=repos) if online else store.seed_from_json())
 
 
 @mcp.tool()
@@ -636,6 +678,401 @@ def auto_audit_blindspots(
             repo_path,
             claimed_routes=claimed_routes,
             target_files=target_files,
+        )
+    )
+
+
+
+
+@mcp.tool()
+def exec_map_preauth_sinks(
+    repo_path: str,
+    subpath: str | None = None,
+    top_leads: int = 30,
+) -> str:
+    """Run defensive static analysis to map unauthenticated/public routes to dangerous sinks (code/command exec, deserialization, templates, file I/O, SSRF, token minting) across Python, TS/JS, and Go."""
+    from sec_research.execution.preauth_reachability import PreAuthReachabilityMapper
+    return _ok(PreAuthReachabilityMapper().analyze(repo_path, subpath=subpath, top_leads=top_leads))
+
+
+@mcp.tool()
+def intel_sync_critical_corpus(online: bool = False, repos: list[str] | None = None) -> str:
+    """Seed defensive Critical (CVSS >= 9.0) CNA structural patterns into SQLite+FTS5, or refresh live from GitHub public security-advisories API when online=True."""
+    from sec_research.intel.critical_corpus import CriticalCorpusStore
+    store = CriticalCorpusStore(_db)
+    return _ok(store.sync_from_github(repos=repos) if online else store.seed_from_json())
+
+
+@mcp.tool()
+def intel_query_critical_patterns(
+    entry_surface: str | None = None,
+    boundary_crossed: str | None = None,
+    sink_category: str | None = None,
+    query: str = "",
+    limit: int = 10,
+) -> str:
+    """Query defensive Critical CNA structural patterns (entry_surface -> boundary_crossed -> sink_category + remediation_pattern) from SQLite+FTS5."""
+    from sec_research.intel.critical_corpus import CriticalCorpusStore
+    return _ok(
+        CriticalCorpusStore(_db).query_patterns(
+            entry_surface=entry_surface,
+            boundary_crossed=boundary_crossed,
+            sink_category=sink_category,
+            query=query,
+            limit=limit,
+        )
+    )
+
+
+
+
+@mcp.tool()
+def eval_rsi_benchmark(pack_version: str = "v2") -> str:
+    """Evaluate a built-in static-analysis rule pack ('v1' baseline or 'v2' polyglot) on the offline Critical Train & Holdout benchmark splits."""
+    from sec_research.eval.rsi_arena import BASELINE_RULE_PACK_V1, ENHANCED_RULE_PACK_V2, RSIArena
+    pack = BASELINE_RULE_PACK_V1 if pack_version == "v1" else ENHANCED_RULE_PACK_V2
+    arena = RSIArena(_db)
+    return _ok({"train": arena.evaluate_rule_pack(pack, split="train"), "holdout": arena.evaluate_rule_pack(pack, split="holdout")})
+
+
+@mcp.tool()
+def eval_rsi_run_trial(
+    detector_name: str,
+    version_tag: str,
+    rule_pack: dict,
+    auto_promote: bool = True,
+) -> str:
+    """Run a Champion-Challenger RSI trial against the immutable Trust Plane + Holdout critical static benchmark and promote only on strict Holdout improvement with zero FP regression."""
+    from sec_research.eval.rsi_arena import RSIArena
+    return _ok(
+        RSIArena(_db).run_challenger_trial(
+            detector_name=detector_name,
+            version_tag=version_tag,
+            rule_pack=rule_pack,
+            auto_promote=auto_promote,
+        )
+    )
+
+
+@mcp.tool()
+def eval_rsi_leaderboard(detector_name: str | None = None) -> str:
+    """Return current RSI Champion detectors and recent trial telemetry from SQLite."""
+    from sec_research.eval.rsi_arena import RSIArena
+    return _ok(RSIArena(_db).leaderboard(detector_name=detector_name))
+
+
+
+
+@mcp.tool()
+def eval_courtroom_adjudicate(
+    finding_ref: str,
+    repo: str,
+    title: str,
+    description_md: str,
+    cwe_ids: list[str],
+    cvss_vector: str,
+    verification_tier: str,
+    verification_receipt: dict | None = None,
+    require_receipt: bool = True,
+    is_preauth: bool = False,
+    repo_path: str | None = None,
+    claimed_routes: list[str] | None = None,
+    archetype: str | None = None,
+) -> str:
+    """Run the Adversarial Research Courtroom (Prover gates vs. Blue Skeptic built-in + learned falsifier rules) and persist the verdict docket."""
+    from sec_research.eval.adversarial_courtroom import AdversarialCourtroom
+    return _ok(
+        AdversarialCourtroom(_db).adjudicate(
+            finding_ref=finding_ref,
+            repo=repo,
+            title=title,
+            description_md=description_md,
+            cwe_ids=cwe_ids,
+            cvss_vector=cvss_vector,
+            verification_tier=verification_tier,
+            verification_receipt=verification_receipt,
+            require_receipt=require_receipt,
+            is_preauth=is_preauth,
+            repo_path=repo_path,
+            claimed_routes=claimed_routes,
+            archetype=archetype,
+        )
+    )
+
+
+@mcp.tool()
+def eval_record_triage_feedback(
+    repo: str,
+    outcome: str,
+    maintainer_reason: str,
+    cwe_ids: list[str] | None = None,
+    disclosure_id: str = "",
+    submitted_severity: str = "",
+    final_severity: str = "",
+) -> str:
+    """Record a real maintainer GHSA triage outcome ('accepted', 'downgraded', 'rejected_informative', 'duplicate') and automatically compile downgrades/rejections into active Blue Falsifier rules."""
+    from sec_research.eval.adversarial_courtroom import TriageFeedbackCompiler
+    return _ok(
+        TriageFeedbackCompiler(_db).record_outcome(
+            repo=repo,
+            outcome=outcome,
+            maintainer_reason=maintainer_reason,
+            cwe_ids=cwe_ids,
+            disclosure_id=disclosure_id,
+            submitted_severity=submitted_severity,
+            final_severity=final_severity,
+        )
+    )
+
+
+@mcp.tool()
+def eval_list_falsifier_rules(active_only: bool = True) -> str:
+    """List all built-in and triage-learned Blue Skeptic falsifier rules."""
+    from sec_research.eval.adversarial_courtroom import TriageFeedbackCompiler
+    return _ok(TriageFeedbackCompiler(_db).list_rules(active_only=active_only))
+
+
+@mcp.tool()
+def exec_sink_first_slice(
+    repo_path: str,
+    subpath: str | None = None,
+    max_depth: int = 5,
+    top_slices: int = 25,
+) -> str:
+    """Sink-First cross-file Python AST reverse call-graph slicer tracing crown-jewel sinks back to HTTP/API routes."""
+    from sec_research.execution.sink_first_slicer import SinkFirstReverseSlicer
+    return _ok(
+        SinkFirstReverseSlicer().analyze(
+            repo_path=repo_path,
+            subpath=subpath,
+            max_depth=max_depth,
+            top_slices=top_slices,
+        )
+    )
+
+
+@mcp.tool()
+def exec_compose_risk_chains(
+    findings: list[dict],
+    repo_path: str | None = None,
+    capabilities: dict[str, list[str]] | None = None,
+) -> str:
+    """Defensive architectural risk composition analyzer mapping findings against codebase capabilities to highlight defense-in-depth escalation priorities."""
+    from sec_research.execution.risk_chain_analyzer import ArchitecturalRiskComposer
+    return _ok(
+        ArchitecturalRiskComposer().compose(
+            findings=findings,
+            repo_path=repo_path,
+            capabilities=capabilities,
+        )
+    )
+
+
+@mcp.tool()
+def exec_parser_consistency_qa(cases: list[dict[str, str]] | None = None) -> str:
+    """Defensive URL/path canonicalization consistency QA across urllib.parse, posixpath, and PurePosixPath."""
+    from sec_research.execution.parser_consistency_qa import ParserConsistencyQA
+    return _ok(ParserConsistencyQA().run_consistency_audit(cases=cases))
+
+
+@mcp.tool()
+def auto_pre_audit_gate(
+    target: str,
+    ecosystem: str = "web2",
+    repo_path: str | None = None,
+    check_online: bool = False,
+) -> str:
+    """Mandatory Step-0 ROI, ledger dedup, anti-AI/PVR policy, open-PR collision, and Dockerfile drift gate."""
+    from sec_research.automation.pre_audit_gate import PreAuditROIGate
+    return _ok(
+        PreAuditROIGate(_db).evaluate(
+            target=target, ecosystem=ecosystem, repo_path=repo_path, check_online=check_online
+        )
+    )
+
+
+@mcp.tool()
+def auto_target_ledger(
+    action: str = "summary",
+    target: str = "",
+    ecosystem: str = "web2",
+    status: str = "audited_clean",
+    highest_cvss: float | None = None,
+    findings_summary: str = "",
+    exclusion_reason: str = "",
+) -> str:
+    """Manage unified Web2 + DeFi audited target deduplication ledger (`summary`, `lookup`, `record`, `seed`)."""
+    from sec_research.automation.pre_audit_gate import AuditTargetLedger
+    ledger = AuditTargetLedger(_db)
+    if action == "seed":
+        return _ok(ledger.seed_from_registry_markdown())
+    if action == "lookup":
+        return _ok(ledger.lookup(target, ecosystem=ecosystem or None))
+    if action == "record":
+        return _ok(
+            ledger.record(
+                repo_or_protocol=target, ecosystem=ecosystem, status=status,
+                highest_cvss=highest_cvss, findings_summary=findings_summary,
+                exclusion_reason=exclusion_reason,
+            )
+        )
+    return _ok(ledger.summary())
+
+
+@mcp.tool()
+def frontier_reasoning_query(
+    domain: str = "",
+    query: str = "",
+    abstraction_level: str | None = None,
+    limit: int = 6,
+) -> str:
+    """Retrieve ReasoningBank transferable strategies & anti-patterns with anti-dead-formula boundaries."""
+    from sec_research.frontier.reasoning_bank import ReasoningBank
+    return _ok(
+        ReasoningBank(_db).query_strategies(
+            domain=domain, query=query, abstraction_level=abstraction_level, limit=limit
+        )
+    )
+
+
+@mcp.tool()
+def frontier_reasoning_distill(
+    domain: str,
+    outcome: str,
+    title: str,
+    principle: str,
+    when_to_apply: str,
+    when_not_to_apply: str,
+    abstraction_level: str = "meta_question",
+    proof_obligation: str = "",
+) -> str:
+    """Distill post-engagement insights via ACE Generator->Reflector->Curator incremental delta updates."""
+    from sec_research.frontier.reasoning_bank import ReasoningBank
+    return _ok(
+        ReasoningBank(_db).distill_experience(
+            domain=domain, outcome=outcome, title=title, principle=principle,
+            when_to_apply=when_to_apply, when_not_to_apply=when_not_to_apply,
+            abstraction_level=abstraction_level, proof_obligation=proof_obligation,
+        )
+    )
+
+
+@mcp.tool()
+def exec_icp_scaffold(
+    repo: str,
+    boundary_name: str,
+    stated_invariant: str = "",
+    target_commit: str = "",
+) -> str:
+    """Scaffold an Anthropic-style Informal Correctness Proof (ICP) sheet for a target trust boundary."""
+    from sec_research.execution.icp_engine import InformalCorrectnessProofEngine
+    return _ok(
+        InformalCorrectnessProofEngine(_db).scaffold_proof(
+            repo=repo, boundary_name=boundary_name,
+            stated_invariant=stated_invariant, target_commit=target_commit,
+        )
+    )
+
+
+@mcp.tool()
+def exec_cloud_native_audit(
+    repo_path: str,
+    subpath: str | None = None,
+    top_leads: int = 30,
+) -> str:
+    """Scan Go/K8s/Sandbox/Compose/SSO repositories for high-ROI Critical (CVSS >= 9.0) boundary patterns."""
+    from sec_research.execution.cloud_native_auditor import CloudNativeCriticalAuditor
+    return _ok(
+        CloudNativeCriticalAuditor().analyze(repo_path=repo_path, subpath=subpath, top_leads=top_leads)
+    )
+
+
+@mcp.tool()
+def defi_fork_diff(upstream_dir: str, target_dir: str) -> str:
+    """Fork-differential Solidity analyzer (Zellic Forky style) isolating modified modifiers, math, callbacks, and EIP-7702 logic."""
+    from sec_research.defi.evm_engine import ForkDifferentialAnalyzer
+    return _ok(ForkDifferentialAnalyzer().diff_directories(upstream_dir=upstream_dir, target_dir=target_dir))
+
+
+@mcp.tool()
+def defi_invariant_harness(
+    protocol_name: str,
+    contract_name: str,
+    invariant_ids: list[str] | None = None,
+    output_path: str | None = None,
+) -> str:
+    """Generate a local-only Foundry StdInvariant test harness for EVM economic & EIP-7702 invariants."""
+    from sec_research.defi.evm_engine import generate_foundry_invariant_harness
+    return _ok(
+        generate_foundry_invariant_harness(
+            protocol_name=protocol_name, contract_name=contract_name,
+            invariant_ids=invariant_ids, output_path=output_path,
+        )
+    )
+
+
+@mcp.tool()
+def intel_sync_industry(
+    action: str = "query",
+    org: str = "",
+    query: str = "",
+    online: bool = False,
+    limit: int = 15,
+) -> str:
+    """Sync or query curated industrial security lab research (`summary_only` vs `fulltext` tracked explicitly)."""
+    from sec_research.intel.industry_feeds import IndustryIntelConnector
+    conn = IndustryIntelConnector(_db)
+    if action == "seed":
+        return _ok(conn.seed_from_json())
+    if action == "sync":
+        return _ok(conn.sync_feeds(online=online))
+    return _ok({"items": conn.query_items(org=org, query=query, limit=limit)})
+
+
+@mcp.tool()
+def eval_rubric_score(
+    title: str,
+    description_md: str,
+    cvss_vector: str,
+    verification_tier: str = "L2_5_MINIMAL_HERMETIC_STACK",
+    verification_receipt: dict | None = None,
+    validator_verdict: dict | None = None,
+    dimension_scores: dict[str, float] | None = None,
+) -> str:
+    """Evaluate a security advisory using the 10-Dimension Universal Maintainer Rubric and No-Upward-Claim-Drift Gate (no hard word cap)."""
+    from sec_research.eval.rubric_v3 import evaluate_universal_rubric
+    return _ok(
+        evaluate_universal_rubric(
+            title=title,
+            description_md=description_md,
+            cvss_vector=cvss_vector,
+            verification_tier=verification_tier,
+            verification_receipt=verification_receipt,
+            validator_verdict=validator_verdict,
+            dimension_scores=dimension_scores,
+        )
+    )
+
+
+@mcp.tool()
+def auto_validator_handoff(
+    repo: str,
+    target_commit: str,
+    draft_path: str,
+    local_repo_path: str = "",
+    claimed_cvss_vector: str = "",
+    summary_facts: str = "",
+) -> str:
+    """Generate a Cold Sealed Handoff prompt for 1 clean-context Adversarial Validator subagent (zero discovery history)."""
+    from sec_research.eval.rubric_v3 import build_clean_validator_handoff
+    return _ok(
+        build_clean_validator_handoff(
+            repo=repo,
+            target_commit=target_commit,
+            draft_path=draft_path,
+            local_repo_path=local_repo_path,
+            claimed_cvss_vector=claimed_cvss_vector,
+            summary_facts=summary_facts,
         )
     )
 

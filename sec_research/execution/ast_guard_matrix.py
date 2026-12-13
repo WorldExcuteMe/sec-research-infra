@@ -568,6 +568,11 @@ def _analyze_go_files(root: Path, max_files: int) -> tuple[list[dict[str, Any]],
             with tempfile.TemporaryDirectory(prefix="sec_res_go_ast_") as td:
                 helper = Path(td) / "ast_dump.go"
                 helper.write_text(GO_AST_EXTRACTOR_SRC, encoding="utf-8")
+                go_tmp = Path(td) / "gotmp"
+                go_cache = Path(td) / "gocache"
+                go_tmp.mkdir(exist_ok=True)
+                go_cache.mkdir(exist_ok=True)
+                go_env = {**os.environ, "GOTMPDIR": str(go_tmp), "GOCACHE": str(go_cache)}
                 proc = subprocess.run(
                     [go_bin, "run", str(helper), str(root)],
                     capture_output=True,
@@ -576,6 +581,7 @@ def _analyze_go_files(root: Path, max_files: int) -> tuple[list[dict[str, Any]],
                     errors="replace",
                     timeout=30,
                     shell=False,
+                    env=go_env,
                 )
                 if proc.returncode == 0 and proc.stdout.strip():
                     raw = json.loads(proc.stdout)

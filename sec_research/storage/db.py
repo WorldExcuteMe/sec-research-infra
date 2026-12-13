@@ -150,6 +150,7 @@ class ResearchDB:
             "experiments", "findings", "evidence_records", "failed_cases",
             "postmortems", "benchmark_runs", "data_conflicts", "llm_telemetry",
             "seam_fingerprints", "disclosures", "pipeline_runs",
+            "reasoning_strategies", "audit_target_ledger", "icp_proof_sheets", "industry_intel_items",
         ]
         out: dict[str, int] = {}
         with self.tx() as conn:

@@ -1,0 +1,32 @@
+{
+  "paradigm_id": "paradigm:approval_branch_sandbox_unjail",
+  "name": "Opt-In Sandbox Flag Bypassed by Earlier Approval Short-Circuit",
+  "domain": "Sandbox & Execution Isolation",
+  "description": "When an application adds a new opt-in OS sandbox toggle (e.g., sandboxWorkingFolder=True) to harden an existing host-execution feature, an earlier approval or fast-path short-circuit branch written for the legacy host-execution assumption can return an unjailed software-safeguards launch before the new flag is evaluated.",
+  "research_motivation": "Feature PRs adding hardening toggles typically add tests for the default unapproved path, while leaving pre-existing approval/override branches untested in combination with the new flag.",
+  "architecture_context": "AI agent IDEs, local tool-loop runtimes, and desktop coding studios combining interactive user approvals, project-folder linking, and OS sandboxes (bwrap, Seatbelt, MXC).",
+  "threat_model": "In a project where the owner explicitly opted into OS sandboxing to isolate untrusted repos/prompts, approving a single benign host-path call unjails the entire invocation to host execution (os_isolation=False), exposing arbitrary host files outside the approved path.",
+  "security_invariant": "Every early-return branch that disables or bypasses OS isolation must check all opt-in sandboxing flags, and approval-card preview helpers must mirror the exact same flag checks.",
+  "root_cause": "Legacy early-return guard `if host_access_approved and requested_mode == 'auto' and user_folder:` omitted `and not folder_sandboxed`, and `approval_sandbox_paths()` omitted the matching `sandboxWorkingFolder` check.",
+  "discovery_signals": [
+    "Fresh PRs adding an opt-in sandbox/isolation boolean on an existing workspace or project entity",
+    "Multiple early returns in launch-planner functions ordered before the newly added flag check",
+    "Approval-prompt preview helpers branching only on legacy folder/session predicates",
+    "Asymmetric test matrices covering (flag=True, approved=False) and (flag=False, approved=True) separately"
+  ],
+  "research_method": "Diff recent sandbox-hardening PRs, enumerate every early return in launch planners above the new guard, trace upstream prompted-call mode overrides (e.g., requires_os_isolation), and test the 4-way quadrant (flag x approval).",
+  "validation_method": "Run the repo's own pytest fixture with (flag=True, approved=False) vs (flag=True, approved=True), plus a 4-way control matrix including post-patch restoration of OS sandbox planner calls and narrowed grants.",
+  "related_frameworks": [
+    "Unsloth Studio",
+    "bwrap",
+    "macOS Seatbelt",
+    "Windows MXC",
+    "FastAPI"
+  ],
+  "known_limitations": "Requires user interaction (UI:A / UI:R) to approve a host-path prompt and an opt-in project sandbox configuration; retained static credential checks or platform-specific forced-required paths must be explicitly documented as negative controls.",
+  "evidence": [
+    "Unsloth Studio PR #20531 (225453c8) regression verified at 466e43eb (<= 2026.12.5, CVSS 4.0 8.5 High)"
+  ],
+  "trust_status": "Independently Validated",
+  "confidence": 0.98
+}

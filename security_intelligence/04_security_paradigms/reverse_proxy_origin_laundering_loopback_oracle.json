@@ -1,0 +1,30 @@
+{
+  "paradigm_id": "paradigm:reverse_proxy_origin_laundering_loopback_oracle",
+  "name": "Local Reverse-Proxy Origin Laundering & Loopback Auto-Auth Token Oracle",
+  "domain": "Local Web Proxies & Desktop Companion Services",
+  "description": "Local/LAN companion proxies bridging a browser UI to an authenticated loopback backend often rewrite Origin/Host/Sec-Fetch-Site headers to same-origin without validating the incoming browser Origin, allowing cross-origin web pages (or DNS rebinding) to bypass upstream CSRF/origin checks. When LAN auth is disabled, the same proxy may also auto-inject a backend launchToken on 127.0.0.1 requests and forward upstream Set-Cookie session headers back to the caller.",
+  "research_motivation": "Local companion proxies prioritize seamless browser/mobile UX over strict Origin allowlisting and assume 127.0.0.1 callers are implicitly trusted even when reachable from any local process or browser context.",
+  "architecture_context": "Localhost/LAN reverse proxies, Electron/Tauri companion servers, mobile web bridges, and tunneled local dashboards.",
+  "threat_model": "A malicious webpage or unprivileged local process reaches the companion proxy, which launders Origin/Sec-Fetch-Site headers to upstream same-origin or mints an authenticated upstream session via auto-injected launchToken.",
+  "security_invariant": "Reverse proxies must validate incoming Origin/Host against an explicit allowlist before rewriting headers, never synthesize Sec-Fetch-Site: same-origin for unverified origins, and avoid unauthenticated loopback credential auto-injection.",
+  "root_cause": "Proxy header-rewriting helper unconditionally overwrites Origin and Sec-Fetch-Site to loopback authority; disabling LAN auth drops proxy-layer authentication while retaining upstream launchToken injection.",
+  "discovery_signals": [
+    "Proxy middleware rewriting Origin, Referer, or Sec-Fetch-Site to 127.0.0.1/localhost without checking incoming Origin",
+    "Conditional auth middleware bypassed when a config flag (e.g., lanAuthEnabled=false) is unset while upstream token injection remains active",
+    "Set-Cookie headers forwarded over HTTPS tunnels without the Secure attribute"
+  ],
+  "research_method": "Inspect proxy request/response header mutators, auth-bypass config flags, and cookie rewrite paths; verify with an in-process mock upstream server asserting received headers and returned Set-Cookie values.",
+  "validation_method": "Instantiate the real proxy handler against a local mock upstream and verify (1) untrusted Origin is rewritten to loopback + same-origin, and (2) unauthenticated loopback request receives upstream Set-Cookie via injected launchToken.",
+  "related_frameworks": [
+    "Node.js",
+    "http-proxy",
+    "WebSocket",
+    "Localhost Companion Tools"
+  ],
+  "known_limitations": "Remote exploitation via browser typically requires knowing or guessing the local port/tunnel URL (AC:H); calibrate CVSS AC accordingly.",
+  "evidence": [
+    "shaobeichen/dsh-pocket v2.13.3 (8c194da): Origin/Sec-Fetch-Site rewrite (8.3 High, AC:H) + loopback launchToken injection (7.8 High, AC:H)"
+  ],
+  "trust_status": "Independently Validated",
+  "confidence": 0.94
+}

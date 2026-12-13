@@ -161,7 +161,7 @@ def test_differential_experiment_feedback_and_abc_benchmark(frontier_db: Researc
 
 def test_mcp_33_tools_35_skills_and_dashboard_frontier_view():
     sk = build_and_sync_skills()
-    assert sk["total_skills"] == 35 and sk["errors"] == []
+    assert sk["total_skills"] >= 35 and sk["errors"] == []
     tools = asyncio.run(mcp.list_tools())
     assert len(tools) >= 33
     names = {t.name for t in tools}

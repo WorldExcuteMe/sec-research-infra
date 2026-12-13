@@ -1,0 +1,32 @@
+{
+  "paradigm_id": "paradigm:cache_key_authz_desync",
+  "name": "Cache-Key & Authorization Predicate Desynchronization",
+  "domain": "Caching & Access Control",
+  "description": "Output caches, response caches, or in-memory resolvers construct cache keys from URL/query parameters while omitting authorization-sensitive dimensions (caller identity, role, tenant, API key, or ancestor public-access ACL mutations).",
+  "research_motivation": "Performance-oriented caching layers frequently bypass or outlive fine-grained authorization checks, causing unauthenticated or cross-tenant disclosure of protected content.",
+  "architecture_context": "Headless CMS Delivery APIs, multi-tenant data platforms, reverse-proxy/CDN output caching, and hierarchical ACL trees.",
+  "threat_model": "Unauthenticated or lower-privileged caller receives a cached response generated for a privileged caller, or accesses newly protected descendant nodes whose cache entries were not invalidated on ancestor ACL change.",
+  "security_invariant": "Cache keys must include every authorization-relevant dimension (or bypass caching whenever authorization predicates vary), and ancestor ACL changes must invalidate all descendant cache entries.",
+  "root_cause": "Custom OutputCache policies varying only by path/headers without auth state, or cache invalidation hooks scoped only to the directly modified node rather than its subtree.",
+  "discovery_signals": [
+    "OutputCache / ResponseCache policies lacking VaryByHeader(Authorization/Api-Key) or VaryByValue(user/roles)",
+    "Cache invalidation handlers invalidating only entity.Id instead of descendant paths on ACL/PublicAccess update",
+    "Authorized and unauthorized requests hitting the same resolver cache key"
+  ],
+  "research_method": "Map every cache key builder and cache invalidation listener against all authorization predicates and hierarchical ACL mutations.",
+  "validation_method": "Verify cache-key segmentation and ancestor-ACL invalidation across privileged vs. unauthenticated request sequences.",
+  "related_frameworks": [
+    "ASP.NET Core OutputCache",
+    "Directus Redis/Memory Cache",
+    "Varnish/CDN",
+    "GraphQL Persisted/Response Cache"
+  ],
+  "known_limitations": "Always verify whether authorization middleware short-circuits before cache lookup (avoiding false positives like Umbraco Delivery API HasAccess).",
+  "evidence": [
+    "Directus GHSA-c6w9-5g5j-jh2p (CVE-2026-61836, CVSS 8.6 High)",
+    "Umbraco GHSA-25pj-q9w9-69px & GHSA-hc7g-c67f-wc4c (Dec 2026)",
+    "Umbraco CVE-2025-54425 (Delivery API output cache API-key bypass)"
+  ],
+  "trust_status": "Established",
+  "confidence": 0.94
+}

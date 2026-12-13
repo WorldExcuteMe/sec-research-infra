@@ -1,0 +1,32 @@
+{
+  "paradigm_id": "paradigm:structural_key_prototype_pollution",
+  "name": "Structural Key & Prototype Pollution Across Query, Import & Merge Parsers",
+  "domain": "Modern Web Architecture",
+  "description": "Untrusted nested object keys (__proto__, constructor, prototype) in query parameters (e.g., deep/filter/sort), CSV/JSON importers, or recursive merge utilities pollute Object.prototype or alter internal policy/query AST structures, leading to persistent DoS, authorization predicate bypass, or gadget-chain RCE.",
+  "research_motivation": "Rich headless CMS and Node/TypeScript APIs accept deeply nested JSON/query/import trees; a single unguarded recursive merge or bracket-notation setter in a non-obvious parser (like deep query params or CSV import) compromises the entire runtime.",
+  "architecture_context": "Node.js/TypeScript/Python web backends with nested query DSLs, bulk CSV/JSON importers, webhook mappers, or schema-driven object hydrators.",
+  "threat_model": "Unauthenticated or low-privilege caller submits crafted nested property paths in query strings or import payloads to corrupt runtime prototypes or bypass object-key checks.",
+  "security_invariant": "All recursive object assignment, deep-merge, and dot/bracket-path hydration routines must reject or strip __proto__, constructor, and prototype keys and use null-prototype maps (Object.create(null)).",
+  "root_cause": "Dynamic bracket assignment (obj[key] = val) on user-controlled key paths without Object.hasOwn or forbidden-key allowlist checks.",
+  "discovery_signals": [
+    "Recursive deep/filter/sort query parsers (e.g., qs, custom dot-path expanders)",
+    "CSV/Excel/JSON bulk importers mapping column headers with dot notation to nested objects",
+    "Custom deepMerge / setByPath / lodash-like helpers without __proto__ guards"
+  ],
+  "research_method": "Locate all dynamic bracket-write and recursive merge sinks, trace reachability from unauthenticated query params and authenticated import endpoints, and verify whether key sanitization covers nested array/object paths.",
+  "validation_method": "Isolated local sandbox test verifying whether sentinel property assignment mutates Object.prototype or crashes subsequent benign requests.",
+  "related_frameworks": [
+    "Directus",
+    "Express/qs",
+    "Fastify",
+    "NestJS",
+    "Node.js Importers"
+  ],
+  "known_limitations": "Modern runtimes and libraries patch top-level merges, so bugs concentrate in custom query DSLs and secondary importers.",
+  "evidence": [
+    "Directus GHSA-gwvv-rr68-cmv6 (Unauth persistent DoS via prototype pollution in deep query parameter)",
+    "Directus GHSA-32cw-mf7w-gpqr (Authenticated persistent DoS via prototype pollution in CSV import)"
+  ],
+  "trust_status": "Established",
+  "confidence": 0.92
+}

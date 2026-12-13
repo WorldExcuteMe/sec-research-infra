@@ -1,0 +1,32 @@
+{
+  "paradigm_id": "paradigm:policy_evaluator_expression_escape",
+  "name": "Expression, Filter & Sandbox Evaluator Escape",
+  "domain": "Code Execution & Logic Isolation",
+  "description": "Workflow engines, headless data platforms, and AI/BI tools evaluate user-supplied expressions, pagination templates, dynamic filters, or chart/markdown renderers in weak sandboxes or unsafe object-merge paths, leading to prototype pollution, arbitrary file read, or RCE.",
+  "research_motivation": "Low-code/AI/workflow platforms continuously add expressive templating, pagination, and dynamic filter DSLs where subtle host-object leaks or unsafe deep-merges yield Critical CVEs.",
+  "architecture_context": "Node.js/TypeScript workflow engines, Python AI agent orchestrators, BI query builders, and dynamic RBAC filter evaluators.",
+  "threat_model": "Authenticated low-privilege editor or workflow author supplies crafted expression/filter/pagination/template input to pollute prototypes, escape VM sandboxes, or execute host code.",
+  "security_invariant": "Untrusted expressions and dynamic object paths must execute in memory-isolated sandboxes with null-prototype objects, blocked __proto__/constructor/prototype keys, and strict AST allowlists.",
+  "root_cause": "Using new Function(), vm2/weak JS proxies, unguarded recursive object-path assignment, or dynamic query/filter interpolation.",
+  "discovery_signals": [
+    "new Function / eval / vm.runInNewContext / safe-eval / expr-eval",
+    "Recursive property set (lodash.set / custom dot-path merge) without __proto__/constructor/prototype block",
+    "User-authored pagination/filter/transform expressions in HTTP/DB/AI nodes"
+  ],
+  "research_method": "Locate all dynamic expression evaluators, template engines, and dot-path object setters; trace whether untrusted user input reaches them and inspect sandbox/key-filtering boundaries.",
+  "validation_method": "Static AST/dataflow trace plus isolated unit test verifying forbidden keys and host-object escape paths are rejected.",
+  "related_frameworks": [
+    "n8n",
+    "Dify",
+    "Directus Flows/Filters",
+    "Node.js vm/isolated-vm",
+    "Jinja2/Liquid/Handlebars"
+  ],
+  "known_limitations": "Distinguish admin-by-design code nodes from low-privilege expression/template injection.",
+  "evidence": [
+    "n8n GHSA-c8xv-5998-g76h (CVE-2026-44789, HTTP Request Node Pagination Prototype Pollution to RCE)",
+    "Dify GHSA-qqjx-5h5w-x5vj (CVE-2026-26023, new Function in echarts renderer)"
+  ],
+  "trust_status": "Established",
+  "confidence": 0.91
+}

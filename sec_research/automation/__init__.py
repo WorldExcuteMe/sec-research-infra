@@ -1,10 +1,11 @@
-"""Security Automation & Continuous Disclosure Engine (v2.3).
+"""Security Automation & Continuous Disclosure Engine (v2.4).
 
 Synthesizes engineering patterns from GitHub's security-automation ecosystem:
 - DefectDojo: location-drift-resistant AST symbol fingerprints, Reimport state machine, Disclosure SLA tracking
 - zizmor: YAML-backed GitHub Actions CI/CD supply-chain auditor
 - OASIS SARIF 2.1.0 + TruffleHog: standard SARIF exchange, exact CVSS v3.1 calculator, fail-closed 0-PII/secret gate
 - Nuclei + Shannon/PentAGI: declarative YAML audit playbooks with differential changed-only mode
+- Report Architect v2.4: archetype-driven narrative briefs, curated real-world GHSA exemplar bank, and batch anti-homogenization linting
 """
 from __future__ import annotations
 
@@ -23,11 +24,18 @@ from sec_research.automation.lifecycle import (
     compute_symbol_fingerprint,
 )
 from sec_research.automation.playbook_runner import AuditPlaybookRunner, load_playbook
+from sec_research.automation.report_architect import (
+    NARRATIVE_ARCHETYPES,
+    ExemplarAdvisoryStore,
+    classify_report_archetype,
+    lint_batch_diversity,
+)
 from sec_research.automation.verification_gate import (
     DeploymentBlindSpotAuditor,
     VerificationTier,
     check_verification_gate,
     classify_sensitivity,
+    validate_verification_receipt,
 )
 
 __all__ = [
@@ -37,6 +45,10 @@ __all__ = [
     "lint_advisory_style",
     "lint_advisory_markdown_file",
     "render_github_advisory",
+    "NARRATIVE_ARCHETYPES",
+    "ExemplarAdvisoryStore",
+    "classify_report_archetype",
+    "lint_batch_diversity",
     "compute_symbol_fingerprint",
     "SymbolFingerprintRegistry",
     "DisclosureTracker",
@@ -47,4 +59,5 @@ __all__ = [
     "DeploymentBlindSpotAuditor",
     "classify_sensitivity",
     "check_verification_gate",
+    "validate_verification_receipt",
 ]

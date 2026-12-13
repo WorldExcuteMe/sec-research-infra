@@ -1,0 +1,15 @@
+{
+  "method_id": "method:rsi_closed_loop_variant_engine",
+  "name": "RSI Closed-Loop Audit, Verification & Triage Hardening Protocol",
+  "category": "Recursive Self-Improvement",
+  "description": "End-to-end recursive improvement loop converting every live audit and triage challenge into permanent workspace capabilities (paradigm cards, negative-KB postmortems, CVSS calibration rules, and CNA packaging standards).",
+  "workflow_steps": [
+    "Pre-audit: Run upstream GHSA/CVE/Issue deduplication before investing in dynamic PoCs.",
+    "Audit: Apply CEGIF + variant expansion to bundle same-root-cause chains into one comprehensive finding (never bundle unrelated root causes).",
+    "Verification: Reproduce on a fresh DB with zero authz edits (loopback test double for external clouds) and label static-only observations explicitly.",
+    "Adversarial Self-Triage: Role-play the vendor triager to challenge threat model, CVSS 3.1 vs 4.0 fit, monorepo package/version alignment, and external citation accuracy.",
+    "RSI Feedback: Distill new patterns into paradigm cards and every mistake/duplicate into failed_cases."
+  ],
+  "prerequisites": "Local research.db and structured security_intelligence workspace.",
+  "limitations": "Requires disciplined post-audit distillation after every target engagement."
+}

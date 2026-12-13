@@ -171,3 +171,27 @@
 | 可提交漏洞 | **0** | — |
 
 **0 是事实，不是失败。** 11 个目标里没有一个是"我们没测出来"，而是"进不去"或"确实没有"。证据卡把这个区别写清楚了。
+
+
+## 2026-12-08 RSI 进化记录：Umbraco CMS (`release/19.0`) 实战反哺
+
+### 新增实战验证范式（范式卡 6 → 12）
+1. `privilege_dominance_asymmetry`：打破“仅查 `IsAdmin()`”的二元鉴权盲区，在委派管理平面用“权限支配子集（Dominance）”取代二元管理员判断（产出 F-01 High 7.2 与 F-02 Moderate 6.5）。
+2. `auth_channel_parity_drift`：构建“多登录/发牌通道 × 账号状态/2FA 矩阵”，定位被主登录流修补但被外部登录/Client Credentials/Cookie 换牌遗漏的通道（产出 F-04）。
+3. `outbound_egress_oracle_pipeline`：出站 SSRF 必须同步核查 `IsDebugMode`/日志回显边界与 `ConnectCallback`/重定向策略，避免生产与调试模式定级失真（产出 F-03 校准）。
+4. `cache_key_authz_desync`：结合 Directus `GHSA-c6w9-5g5j-jh2p` 与 Umbraco `GHSA-25pj-q9w9-69px` / `GHSA-hc7g-c67f-wc4c`，聚焦缓存键缺失授权维度与祖先 ACL 变更未级联失效。
+5. `policy_evaluator_expression_escape`：面向工作流/低代码/AI 平台，聚焦表达式/分页模板/动态过滤器的原型链污染与沙箱逃逸。
+6. `refactor_regression_guard_drop`：通过全量 AST 守卫矩阵 + 补丁谱系兄弟扩散，系统化捕获不完整补丁遗漏的兄弟路由（产出 F-05，对应 `GHSA-xqwv-jvcm-5vjq` 遗漏项）。
+
+### 实战防误报与 CVSS 校准纪律（强制前置）
+- **先查 CNA 历史定级尺度**：提交前检索目标仓库既有 GHSA，对齐 `PR:H` vs `PR:L`、`S:U` vs `S:C` 口径（如 Umbraco 将 `Users` 分区统一按 `PR:H` 定级），避免评分虚高引发分诊摩擦。
+- **反证排除隐蔽防线**：对每条疑似路径强制核查构造函数默认值（如 `User.cs` 中 `_startContentIds = []` 而非 `null`）、运行时开关（`IsDebugMode`）与全局中间件/Filter。
+- **声明与证据 1-to-1 对齐**：报告 Summary/Impact 中提及的每一种操作（如 `disable`）必须在验证记录中有对应实测条目，并配套正反对照组。
+
+
+## 2026-12-13 v3.0 大改革：Anthropic ICP + 工业界前沿 + 灵活经验记忆
+
+1. **单仓库深度精扫纪律**：严格遵循 Anthropic Dec 2 论文发现——单上下文深代码审计 + 非正式正确性证明（ICP）在盲测逻辑漏洞挖掘上远超重型符号执行/Fuzz 包装，全面禁止多仓库并行扫描与子代理扇出（一次只精扫一个仓库）。
+2. **反死公式过拟合（ReasoningBank + ACE）**：历史病例仅作“类比参考（analogy_only）”，沉淀为带 `when_to_apply` / `when_NOT_to_apply` 边界与 `helpful/harmful` 贝叶斯效用的元问题与反模式，通过增量 Delta 策展防上下文坍塌。
+3. **防 Oracle 作弊（Anti-Oracle-Cheating）**：严禁放宽断言、绕过中间件或 Mock 安全边界来让 PoC 通过；坚持先做目标归档去重与 30 天开放 PR / 镜像漂移核查（Pre-Audit ROI Gate）。
+

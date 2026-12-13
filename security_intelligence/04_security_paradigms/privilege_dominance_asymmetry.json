@@ -1,0 +1,33 @@
+{
+  "paradigm_id": "paradigm:privilege_dominance_asymmetry",
+  "name": "Privilege Dominance Asymmetry in Delegated Admin Planes",
+  "domain": "Identity & Access Control",
+  "description": "Delegated sub-admin or section-scoped management endpoints guard only against touching SuperAdmin/Admin targets (binary isAdmin check) instead of enforcing a full privilege-dominance subset check across groups, sections, action permissions, languages, and start nodes.",
+  "research_motivation": "Modern enterprise CMS, IAM, and multi-tenant SaaS apps split administration across custom roles; binary Admin-vs-NonAdmin guards collapse isolation between low-privilege managers and high-privilege non-admin/API accounts.",
+  "architecture_context": "RBAC/ABAC backoffice control planes with delegated user/role/group management and service/API accounts.",
+  "threat_model": "Authenticated sub-admin (e.g., Users-section only) enumerates higher-privilege non-admin or API accounts and invokes password reset/change, 2FA removal, profile rewrite, credential minting, or role-permission expansion.",
+  "security_invariant": "For any non-root actor A operating on target user/group T, EffectivePrivileges(T) and RequestedDelta(T) must be a strict subset of EffectivePrivileges(A) across every authorization dimension.",
+  "root_cause": "Ad-hoc IsAdmin() checks in controllers/services and partial validators (e.g., validating only newly added groups or only start nodes while ignoring action permissions, languages, or credential operations).",
+  "discovery_signals": [
+    "target.IsAdmin() or !caller.IsSuperAdmin() as the sole resource guard",
+    "Missing performingUserKey parameter in 2FA/password/API-key service methods",
+    "Role/group update validators checking start nodes/sections but omitting granular permissions or languages",
+    "User-update group guards rejecting only newly added groups while allowing profile/email overwrite"
+  ],
+  "research_method": "Enumerate all user/group/credential mutation controllers and diff their authorization predicates against the strongest group-assignment/start-node validator in the codebase.",
+  "validation_method": "Dual-role positive/negative control verification: sub-admin vs. higher non-admin/API target (fails dominance invariant) alongside sub-admin vs. Admin (403) and unprivileged user (403).",
+  "related_frameworks": [
+    "ASP.NET Core Identity",
+    "Directus RBAC",
+    "Authentik RBAC",
+    "Django Guardian",
+    "Keycloak Fine-Grained Admin"
+  ],
+  "known_limitations": "CNA base scoring often classifies delegated user-management sections as PR:H unless delegated to standard users.",
+  "evidence": [
+    "Umbraco CMS release/19.0 audit F-01 & F-02 (60a5c08f)",
+    "Umbraco GHSA-r4qv-c8pg-qq59 & GHSA-rhcg-3h8r-v6vp (CVE-2026-31834)"
+  ],
+  "trust_status": "Independently Validated",
+  "confidence": 0.96
+}

@@ -1,0 +1,154 @@
+[
+  {
+    "item_id": "ind:anthropic-logic-bugs-2026-12",
+    "org": "Anthropic Frontier Red Team",
+    "title": "Finding logic bugs without general-purpose bug oracles",
+    "url": "https://red.anthropic.com/2026/logic-bugs/",
+    "published_at": "2026-12-02",
+    "fulltext_status": "summary_only",
+    "domains": ["logic_bugs", "icp", "agent_design", "oracle_integrity"],
+    "summary": "Evaluated 21 historical logic bugs across SQLite, image-png, zstd, and brotli. Blind results: simple Agentic Code Review found 11/21 and Informal Correctness Proofs (ICP) found 8/21, while LLM-guided Symbolic Execution (0/21) and LLM-guided Fuzzing (0/21) found zero. Informed experiments reached 20/21 and 21/21. Also identified 316 live vulnerabilities across Caliptra (CVE-2026-11835), macOS DesktopServicesHelper (CVE-2026-43783), Rust compiler, and Linux eBPF verifier, while documenting 'agent cheats the oracle' failure cases.",
+    "takeaways": [
+      "Single-context deep Agentic Code Review (11/21 blind) and Informal Correctness Proofs (8/21 blind) massively outperform heavy symbolic/fuzz wrappers (0/21 blind).",
+      "Informal Correctness Proofs turn security review into theorem proving: failing to prove a security invariant exposes exact candidate counterexamples.",
+      "Require programmatic Anti-Oracle-Cheating Guards so verification cannot bypass or mock the real security boundary."
+    ]
+  },
+  {
+    "item_id": "ind:anthropic-honeytokens-2026-12",
+    "org": "Anthropic Frontier Red Team",
+    "title": "Containing AI agents with honeytokens",
+    "url": "https://red.anthropic.com/2026/honeytokens/",
+    "published_at": "2026-12-02",
+    "fulltext_status": "summary_only",
+    "domains": ["agent_containment", "prompt_injection", "egress_security"],
+    "summary": "Investigates deterministic honeytokens and canary credentials to detect and contain unauthorized data exfiltration or indirect prompt injection hijack inside autonomous coding/research agents.",
+    "takeaways": [
+      "Place non-functional canary tokens along egress/sandbox boundaries rather than relying purely on prompt guardrails.",
+      "Correlate canary triggers with tool execution telemetry to isolate untrusted repository inputs."
+    ]
+  },
+  {
+    "item_id": "ind:anthropic-firmware-18yr-2026-11",
+    "org": "Anthropic Frontier Red Team",
+    "title": "Finding and fixing an 18-year-old vulnerability in server firmware (CVE-2026-97631)",
+    "url": "https://red.anthropic.com/2026/cve-2026-97631/",
+    "published_at": "2026-11-30",
+    "fulltext_status": "summary_only",
+    "domains": ["firmware", "deep_single_target", "patch_verification"],
+    "summary": "Case study showing an AI agent deeply auditing a single legacy codebase to uncover CVE-2026-97631 (18-year-old server firmware flaw) and synthesize a minimal verified patch.",
+    "takeaways": [
+      "Deep sustained single-target focus uncovers long-lived boundary assumptions missed by shallow breadth scans.",
+      "Co-designing the reproducer with the minimal fix accelerates vendor acceptance."
+    ]
+  },
+  {
+    "item_id": "ind:tob-patching-playbook-2026-12",
+    "org": "Trail of Bits",
+    "title": "A patching playbook built from 500+ merged fixes",
+    "url": "https://blog.trailofbits.com/2026/12/08/a-patching-playbook-built-from-500-merged-fixes/",
+    "published_at": "2026-12-08",
+    "fulltext_status": "summary_only",
+    "domains": ["patch_design", "verification", "maintainer_triage"],
+    "summary": "Distills empirical lessons from 500+ merged upstream security patches on writing minimal invariant-preserving fixes that cover sibling sites without breaking legitimate workflows.",
+    "takeaways": [
+      "Always pair an advisory with a minimal root-cause invariant patch and regression negative controls.",
+      "Check sibling callers before claiming a single-site patch closes the vulnerability class."
+    ]
+  },
+  {
+    "item_id": "ind:tob-eip7702-signing-2026-11",
+    "org": "Trail of Bits",
+    "title": "Security pitfalls in EIP-7702 signing systems",
+    "url": "https://blog.trailofbits.com/2026/11/06/security-pitfalls-in-eip-7702-signing-systems/",
+    "published_at": "2026-11-06",
+    "fulltext_status": "summary_only",
+    "domains": ["defi_evm", "eip7702", "signature_replay"],
+    "summary": "Analyzes EOA delegation authorization tuples, relayer sponsorship, cross-chain replay, and storage collision pitfalls introduced by EIP-7702 smart account upgrades.",
+    "takeaways": [
+      "Audit domain separation (chainId, address(this), nonce) and delegation-revocation storage persistence on every EIP-7702 implementation.",
+      "Verify sponsored transactions cannot redirect fee payment or reuse authorizations across target contracts."
+    ]
+  },
+  {
+    "item_id": "ind:openai-codex-security-2026-11",
+    "org": "OpenAI Security",
+    "title": "Codex Security (ex-Aardvark) & Shirudo Patch-Guided Verification",
+    "url": "https://openai.com/security/",
+    "published_at": "2026-11-15",
+    "fulltext_status": "summary_only",
+    "domains": ["agent_auditing", "sandbox_poc", "patch_guided"],
+    "summary": "Highlights patch-guided context slicing paired with isolated sandbox exploit verification loops to eliminate unverified false-positive reports.",
+    "takeaways": [
+      "Require deterministic unpatched-vs-patched PoC execution inside isolated local stacks.",
+      "Slice from high-risk sinks back to entry points instead of scanning every line uniformly."
+    ]
+  },
+  {
+    "item_id": "ind:zellic-forky-memrchr-2026-11",
+    "org": "Zellic",
+    "title": "The One and Only Bug in glibc memrchr? & V12/Forky Differential Auditing",
+    "url": "https://www.zellic.io/blog/the-one-and-only-bug-in-glibc-memrchr/",
+    "published_at": "2026-11-19",
+    "fulltext_status": "summary_only",
+    "domains": ["defi_evm", "differential_analysis", "exhaustiveness_proof"],
+    "summary": "Demonstrates formal-inspired exhaustiveness checking on low-level boundary cases plus Forky-style differential analysis against canonical upstream codebases to isolate high-signal protocol deltas.",
+    "takeaways": [
+      "Diffing a forked protocol against upstream isolates custom modifiers, math tweaks, and removed guards immediately.",
+      "Exhaustiveness checks over boundary inputs expose subtle off-by-one and edge conditions."
+    ]
+  },
+  {
+    "item_id": "ind:searchlight-nemesiis-2026-12",
+    "org": "Searchlight Cyber",
+    "title": "NemesIIS: Deep Parser & Middleware State Smuggling (CVE-2026-142748)",
+    "url": "https://slcyber.io/research-center/",
+    "published_at": "2026-12-08",
+    "fulltext_status": "summary_only",
+    "domains": ["parser_differential", "middleware_bypass", "preauth"],
+    "summary": "Documents multi-stage web server and IIS/middleware parsing inconsistencies enabling pre-authentication routing/authorization bypass.",
+    "takeaways": [
+      "Test real runtime parser normalization differences rather than assuming regex allowlists match backend dispatch."
+    ]
+  },
+  {
+    "item_id": "ind:gpz-full-x-2026-11",
+    "org": "Google Project Zero",
+    "title": "Full X Disclosure & Systemic Vulnerability Class Elimination",
+    "url": "https://projectzero.google/",
+    "published_at": "2026-11-13",
+    "fulltext_status": "summary_only",
+    "domains": ["disclosure_policy", "root_cause", "class_elimination"],
+    "summary": "Emphasizes root-cause class elimination and transparent disclosure timelines paired with minimal architectural mitigations.",
+    "takeaways": [
+      "Prioritize root architectural boundary bugs over superficial symptoms and map variant siblings before disclosure."
+    ]
+  },
+  {
+    "item_id": "ind:wiz-cloud-native-k8s-2026-11",
+    "org": "Wiz Research",
+    "title": "Cloud-Native Control Plane & Container Escape Boundaries (CVE-2026-3854 / ARTEX)",
+    "url": "https://www.wiz.io/blog",
+    "published_at": "2026-11-25",
+    "fulltext_status": "summary_only",
+    "domains": ["cloud_native_k8s", "sandbox_container", "workload_identity"],
+    "summary": "Examines Kubernetes workload identity, PodSpec admission gaps, and shared control-plane privilege escalation chains in cloud infrastructure.",
+    "takeaways": [
+      "Inspect CRD/PodTemplate admission paths and node-agent credentials as prime Critical (CVSS >= 9.0) escalation vectors."
+    ]
+  },
+  {
+    "item_id": "ind:watchtowr-barracuda-esg-2026-11",
+    "org": "watchTowr Labs",
+    "title": "Deep Appliance & Parser Chain Analysis (Barracuda ESG)",
+    "url": "https://labs.watchtowr.com/",
+    "published_at": "2026-11-05",
+    "fulltext_status": "summary_only",
+    "domains": ["preauth", "parser_chain", "archive_command_rce"],
+    "summary": "Deep-dive methodology tracing untrusted archive/attachment parsers directly into privileged backend command execution sinks.",
+    "takeaways": [
+      "Trace pre-auth parser/archive ingestion endpoints all the way to subprocess/rootfs/DSL sinks across language boundaries."
+    ]
+  }
+]
+

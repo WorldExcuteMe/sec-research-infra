@@ -1,0 +1,15 @@
+{
+  "method_id": "method:ai_math_counterexample_falsification",
+  "name": "Counterexample-Guided Security Invariant Falsification (CEGIF)",
+  "category": "AI-Math Emergent Discovery",
+  "description": "Adapts mathematical proof-refutation and AlphaProof-style formalization to white-box security auditing: translate documentation, sibling code, and patches into falsifiable security invariants (ordering, dominance, monotonicity, equivalence), then systematically construct minimal execution witnesses that violate them.",
+  "workflow_steps": [
+    "Extract candidate invariants from official security docs, sibling hardened services, and historical patches.",
+    "Formalize each invariant over (Actor, State, Input, Layer_1..Layer_k) — e.g., AuthZ < SideEffect or PostErrorPriv <= PreErrorPriv.",
+    "Map all transitions touching the invariant, explicitly including catch/error, empty/no-op, async, and secondary-protocol edges.",
+    "Search for a minimal reachable counterexample witness W that violates the invariant.",
+    "Generalize W across the entire codebase via AST/grep variant expansion before reporting."
+  ],
+  "prerequisites": "Full white-box source access and vendor threat-model documentation.",
+  "limitations": "Invariant quality determines signal-to-noise; every witness must be verified against live/local execution."
+}

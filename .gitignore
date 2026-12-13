@@ -57,3 +57,8 @@ clean-targets.*
 Thumbs.db
 *.tmp
 *.log
+
+# local upgrade snapshots & sandbox scratch (never commit research data)
+security_intelligence/backups/
+.tmp_testenv/
+pytest-of-*/

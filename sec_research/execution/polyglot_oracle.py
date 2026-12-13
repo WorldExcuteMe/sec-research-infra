@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import posixpath
 import re
 import shutil
@@ -216,20 +217,23 @@ def _run_node_parser(items: list[dict[str, str]]) -> tuple[dict[str, dict[str, A
     if not node_bin:
         return {}, "unavailable"
     try:
-        proc = subprocess.run(
-            [node_bin, "-e", NODE_ORACLE_JS],
-            input=json.dumps(items),
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=15,
-            shell=False,
-        )
-        if proc.returncode == 0 and proc.stdout.strip():
-            parsed = json.loads(proc.stdout)
-            return {r["id"]: r for r in parsed}, f"node ({Path(node_bin).name})"
-        return {}, f"error: {proc.stderr.strip()[:120]}"
+        with tempfile.TemporaryDirectory(prefix="sec_res_node_oracle_") as td:
+            js_path = Path(td) / "oracle.js"
+            js_path.write_text(NODE_ORACLE_JS, encoding="utf-8")
+            proc = subprocess.run(
+                [node_bin, str(js_path)],
+                input=json.dumps(items),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+                shell=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                parsed = json.loads(proc.stdout)
+                return {r["id"]: r for r in parsed}, f"node ({Path(node_bin).name})"
+            return {}, f"error: {proc.stderr.strip()[:120]}"
     except (subprocess.SubprocessError, OSError, json.JSONDecodeError) as exc:
         return {}, f"error: {exc}"
 
@@ -242,6 +246,11 @@ def _run_go_parser(items: list[dict[str, str]]) -> tuple[dict[str, dict[str, Any
         with tempfile.TemporaryDirectory(prefix="sec_res_go_oracle_") as td:
             src_path = Path(td) / "oracle.go"
             src_path.write_text(GO_ORACLE_SRC, encoding="utf-8")
+            go_tmp = Path(td) / "gotmp"
+            go_cache = Path(td) / "gocache"
+            go_tmp.mkdir(exist_ok=True)
+            go_cache.mkdir(exist_ok=True)
+            go_env = {**os.environ, "GOTMPDIR": str(go_tmp), "GOCACHE": str(go_cache)}
             proc = subprocess.run(
                 [go_bin, "run", str(src_path)],
                 input=json.dumps(items),
@@ -251,6 +260,7 @@ def _run_go_parser(items: list[dict[str, str]]) -> tuple[dict[str, dict[str, Any
                 errors="replace",
                 timeout=25,
                 shell=False,
+                env=go_env,
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 parsed = json.loads(proc.stdout)

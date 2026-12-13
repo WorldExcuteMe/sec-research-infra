@@ -285,8 +285,16 @@ def import_all_seeds(db: ResearchDB | None = None) -> dict:
             )
             counts["architectures"] += 1
 
-        # 5. Initial Paradigm Cards (approved_prod with explicit evidence & trust_status)
-        for p in INITIAL_PARADIGMS:
+        # 5. Initial + Dynamic RSI Paradigm Cards (approved_prod with explicit evidence & trust_status)
+        paradigms_by_id = {p["paradigm_id"]: p for p in INITIAL_PARADIGMS}
+        for jf in sorted(MODULE_DIRS["security_paradigms"].glob("*.json")):
+            try:
+                loaded = json.loads(jf.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict) and "paradigm_id" in loaded:
+                    paradigms_by_id.setdefault(loaded["paradigm_id"], loaded)
+            except Exception:
+                pass
+        for p in paradigms_by_id.values():
             conn.execute(
                 """INSERT INTO security_paradigms(
                      paradigm_id, name, domain, description, research_motivation, architecture_context,
@@ -300,23 +308,130 @@ def import_all_seeds(db: ResearchDB | None = None) -> dict:
                 (
                     p["paradigm_id"], p["name"], p["domain"], p["description"], p["research_motivation"],
                     p["architecture_context"], p["threat_model"], p["security_invariant"], p["root_cause"],
-                    json.dumps(p["discovery_signals"], ensure_ascii=False), p["research_method"],
-                    p["validation_method"], json.dumps(p["related_frameworks"], ensure_ascii=False),
-                    p["known_limitations"], json.dumps(p["evidence"], ensure_ascii=False),
-                    p["trust_status"], p["confidence"], now, now, now,
+                    json.dumps(p.get("discovery_signals", []), ensure_ascii=False), p.get("research_method", ""),
+                    p.get("validation_method", ""), json.dumps(p.get("related_frameworks", []), ensure_ascii=False),
+                    p.get("known_limitations", ""), json.dumps(p.get("evidence", []), ensure_ascii=False),
+                    p.get("trust_status", "Case-backed"), float(p.get("confidence", 0.85)), now, now, now,
                 ),
             )
             db.upsert_fts(
                 conn, p["paradigm_id"], "paradigm", p["name"],
-                f"{p['description']} {p['security_invariant']} {p['root_cause']} {p['research_method']}",
-                f"{p['domain']} {p['trust_status']}",
+                f"{p['description']} {p['security_invariant']} {p['root_cause']} {p.get('research_method', '')}",
+                f"{p['domain']} {p.get('trust_status', '')}",
             )
-            # Export JSON mirror to 04_security_paradigms/
+            # Export JSON mirror to 04_security_paradigms/ only if missing
             slug = p["paradigm_id"].replace("paradigm:", "")
-            (MODULE_DIRS["security_paradigms"] / f"{slug}.json").write_text(
-                json.dumps(p, indent=2, ensure_ascii=False), encoding="utf-8"
-            )
+            mirror_path = MODULE_DIRS["security_paradigms"] / f"{slug}.json"
+            if not mirror_path.exists():
+                mirror_path.write_text(json.dumps(p, indent=2, ensure_ascii=False), encoding="utf-8")
             counts["paradigms"] += 1
+
+        # 6. Dynamic Vulnerability Records (01_vulnerability_records/*.json)
+        counts["vulnerability_records"] = 0
+        for jf in sorted(MODULE_DIRS["vulnerability_records"].glob("*.json")):
+            try:
+                v = json.loads(jf.read_text(encoding="utf-8"))
+                if not isinstance(v, dict) or not v.get("vuln_id"):
+                    continue
+                vid = v["vuln_id"]
+                cve_id = v.get("cve_id") or None
+                if cve_id:
+                    existing_cve = conn.execute(
+                        "SELECT vuln_id FROM vulnerabilities WHERE cve_id = ? AND vuln_id != ?", (cve_id, vid)
+                    ).fetchone()
+                    if existing_cve:
+                        cve_id = None
+                conn.execute(
+                    """INSERT INTO vulnerabilities(
+                         vuln_id, cve_id, ghsa_id, osv_id, title, summary, component, tech_stack_json,
+                         attack_surface, cvss_score, cvss_vector, severity, status, published_at,
+                         disclosed_facts_json, ai_analysis_json, quality_tier, confidence, lifecycle_state,
+                         source_urls_json, created_at, updated_at, last_reviewed_at
+                       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, 'Reproducible', 0.9, 'approved_prod', ?, ?, ?, ?)
+                       ON CONFLICT(vuln_id) DO UPDATE SET
+                         title=excluded.title, summary=excluded.summary, cvss_score=excluded.cvss_score,
+                         severity=excluded.severity, ai_analysis_json=excluded.ai_analysis_json, updated_at=excluded.updated_at""",
+                    (
+                        vid, cve_id, v.get("ghsa_id"), v.get("osv_id"),
+                        v.get("title", vid), v.get("summary", ""), v.get("component", ""),
+                        json.dumps(v.get("tech_stack", []), ensure_ascii=False),
+                        v.get("attack_surface", ""), v.get("cvss_score"), v.get("cvss_vector"),
+                        v.get("severity", "unknown"), v.get("published_at"),
+                        json.dumps(v.get("disclosed_facts", {}), ensure_ascii=False),
+                        json.dumps(v.get("ai_analysis", {}), ensure_ascii=False),
+                        json.dumps(v.get("source_urls", []), ensure_ascii=False),
+                        now, now, now,
+                    ),
+                )
+                db.upsert_fts(
+                    conn, vid, "vulnerability", v.get("title", vid),
+                    f"{v.get('summary', '')} {v.get('component', '')} {v.get('attack_surface', '')} {json.dumps(v.get('ai_analysis', {}), ensure_ascii=False)}",
+                    f"{v.get('severity', '')} {' '.join(v.get('tech_stack', []))}",
+                )
+                counts["vulnerability_records"] += 1
+            except Exception:
+                pass
+
+        # 7. Dynamic Research Methods (07_research_methods/*.json)
+        counts["research_methods"] = 0
+        for jf in sorted(MODULE_DIRS["research_methods"].glob("*.json")):
+            try:
+                m = json.loads(jf.read_text(encoding="utf-8"))
+                if not isinstance(m, dict) or not m.get("method_id"):
+                    continue
+                mid = m["method_id"]
+                conn.execute(
+                    """INSERT INTO research_methods(
+                         method_id, name, category, description, workflow_steps_json, prerequisites,
+                         limitations, source_paper_id, lifecycle_state, updated_at
+                       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'approved_prod', ?)
+                       ON CONFLICT(method_id) DO UPDATE SET
+                         name=excluded.name, description=excluded.description,
+                         workflow_steps_json=excluded.workflow_steps_json, updated_at=excluded.updated_at""",
+                    (
+                        mid, m.get("name", mid), m.get("category", "methodology"),
+                        m.get("description", ""), json.dumps(m.get("workflow_steps", []), ensure_ascii=False),
+                        m.get("prerequisites", ""), m.get("limitations", ""), m.get("source_paper_id"), now,
+                    ),
+                )
+                db.upsert_fts(
+                    conn, mid, "research_method", m.get("name", mid),
+                    f"{m.get('description', '')} {' '.join(m.get('workflow_steps', []))}",
+                    m.get("category", ""),
+                )
+                counts["research_methods"] += 1
+            except Exception:
+                pass
+
+        # 8. Dynamic Failed Cases (10_failed_cases/*.json)
+        counts["failed_cases"] = 0
+        for jf in sorted(MODULE_DIRS["failed_cases"].glob("*.json")):
+            try:
+                fc = json.loads(jf.read_text(encoding="utf-8"))
+                if not isinstance(fc, dict) or not fc.get("fail_id"):
+                    continue
+                fid = fc["fail_id"]
+                conn.execute(
+                    """INSERT INTO failed_cases(
+                         fail_id, project_id, hyp_id, finding_id, category, summary, root_cause,
+                         lesson_learned, evidence_ref, created_at
+                       ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(fail_id) DO UPDATE SET
+                         summary=excluded.summary, root_cause=excluded.root_cause, lesson_learned=excluded.lesson_learned""",
+                    (
+                        fid, fc.get("project_id", "rsi_archive"), fc.get("hyp_id"), fc.get("finding_id"),
+                        fc.get("category", "target_misunderstanding"), fc.get("summary", ""),
+                        fc.get("root_cause", ""), fc.get("lesson_learned", ""), fc.get("evidence_ref", ""), now,
+                    ),
+                )
+                db.upsert_fts(
+                    conn, fid, "failed_case", fc.get("summary", fid),
+                    f"{fc.get('root_cause', '')} {fc.get('lesson_learned', '')}",
+                    fc.get("category", ""),
+                )
+                counts["failed_cases"] += 1
+            except Exception:
+                pass
 
         # Connect paradigms to architectures
         arch_links = [
@@ -326,8 +441,50 @@ def import_all_seeds(db: ResearchDB | None = None) -> dict:
             ("paradigm:state_machine_toctou", "arch:business_workflow"),
             ("paradigm:agent_mcp_trust_boundary", "arch:ai_agent_mcp"),
             ("paradigm:patch_guided_incomplete_fix", "arch:modern_api_gateway"),
+            ("paradigm:privilege_dominance_asymmetry", "arch:identity_federation"),
+            ("paradigm:auth_channel_parity_drift", "arch:identity_federation"),
+            ("paradigm:outbound_egress_oracle_pipeline", "arch:business_workflow"),
+            ("paradigm:cache_key_authz_desync", "arch:edge_cache_proxy"),
+            ("paradigm:policy_evaluator_expression_escape", "arch:ai_agent_mcp"),
+            ("paradigm:refactor_regression_guard_drop", "arch:modern_api_gateway"),
         ]
         for pid, aid in arch_links:
             db.add_relation(conn, pid, "paradigm", aid, "architecture", "applies_to", source_ref="seed_v2")
+
+    # Seed curated real-world GHSA exemplar advisories (v2.4)
+    try:
+        from sec_research.automation.report_architect import ExemplarAdvisoryStore
+        ex_res = ExemplarAdvisoryStore(db).seed_from_json()
+        counts["exemplar_advisories"] = ex_res.get("total_in_db", 0)
+    except Exception:
+        counts["exemplar_advisories"] = 0
+
+    # Seed defensive Critical CNA structural patterns (v2.5)
+    try:
+        from sec_research.intel.critical_corpus import CriticalCorpusStore
+        cr_res = CriticalCorpusStore(db).seed_from_json()
+        counts["critical_cna_patterns"] = cr_res.get("total_in_db", 0)
+    except Exception:
+        counts["critical_cna_patterns"] = 0
+
+    # Seed v3.0 ReasoningBank, Unified Audit Ledger & Industry Intel (v3.0)
+    try:
+        from sec_research.frontier.reasoning_bank import ReasoningBank
+        rb_res = ReasoningBank(db).seed_from_json()
+        counts["reasoning_strategies"] = rb_res.get("total_in_db", 0)
+    except Exception:
+        counts["reasoning_strategies"] = 0
+    try:
+        from sec_research.automation.pre_audit_gate import AuditTargetLedger
+        al_res = AuditTargetLedger(db).seed_from_registry_markdown()
+        counts["audit_target_ledger"] = al_res.get("total_in_db", 0)
+    except Exception:
+        counts["audit_target_ledger"] = 0
+    try:
+        from sec_research.intel.industry_feeds import IndustryIntelConnector
+        ii_res = IndustryIntelConnector(db).seed_from_json()
+        counts["industry_intel_items"] = ii_res.get("total_in_db", 0)
+    except Exception:
+        counts["industry_intel_items"] = 0
 
     return counts

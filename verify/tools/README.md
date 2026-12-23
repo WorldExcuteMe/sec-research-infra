@@ -1,0 +1,61 @@
+# case.py
+
+一个小型、只用标准库的验证工作台脚手架。从仓库根目录运行
+`py -3.12 verify/tools/case.py --help`。
+
+## new
+
+```powershell
+py -3.12 verify/tools/case.py new <slug> [--source <report.md>] [--title <title>]
+```
+
+在 `verify/cases/<slug>/` 建 `claim.md`、`notes.md`、`target.lock.json` 和
+`src/`、`work/`、`poc/`、`runs/`、`report/`。`--source` 会原样复制原始报告
+到 `claim.md`；不会改写它。
+
+## pin
+
+```powershell
+py -3.12 verify/tools/case.py pin <slug> <repo-url> <commit> [--name <repo>] [--path <path> ...]
+```
+
+稀疏、blobless 的浅 fetch，check 出精确 commit，写入 `target.lock.json`
+的 `sources`。`--path` 可重复，用于只取需要的子目录。不运行构建，也不改
+源码。拉取或 checkout 失败会删掉未完成的 `src/<name>`，可原地重试。
+
+## run
+
+```powershell
+py -3.12 verify/tools/case.py run [--cwd <rel>] [--timeout <s>] [--force] <slug> <label> -- <command> [args...]
+```
+
+在案例根目录（或 `--cwd` 的相对目录）运行命令，保存：
+
+- `runs/<label>.stdout` / `runs/<label>.stderr`：原始字节；
+- `runs/<label>.json`：argv、cwd、UTC 时间、耗时、退出码、超时、输出哈希；
+  还记录 runner Python/platform、`target.lock.json` 哈希，以及已 pin 源码的
+  HEAD、dirty 状态哈希、diff 哈希在运行前后的值。
+
+它不记录环境变量（避免把凭据写入工件），也不改变子进程的退出码。默认
+拒绝覆盖同名 label；确需重跑用 `--force`。
+
+选项写在 `<slug>` 之前；`<label>` 之后的全部内容都作为命令传给子进程。
+`--timeout` 是 Python 的直接子进程超时（退出 124），不负责清理孙进程，
+也不是沙箱边界。
+
+## seal
+
+```powershell
+py -3.12 verify/tools/case.py seal [--ack-attachments] <slug>
+```
+
+要求 `report/report.md` 存在。只处理 `report/`；拒绝软链接、`.git`/`node_modules`
+等扫描器会跳过的目录，以及 zip/tar 等嵌套包。先运行 `tools/sanitize_check.py`，
+有发现或任何 `WARN:` 就退出 1，不写最终 zip；每次 seal 开始先删除旧的 zip
+与 `.sha256`，失败时不会留下看似本次成功的旧包。
+
+`sanitize_check.py` 只扫描文本。图片、PDF 和视频不会被它检查；这些文件存在时
+`seal` 会拒绝，除非你已经逐张裁掉用户名、token、地址栏、主机名和本机路径，
+然后使用 `--ack-attachments` 明确确认。通过后写 `report/SHA256SUMS.txt`、
+`<slug>.zip` 和 `<slug>.zip.sha256`（案例目录）。`runs/`、`src/`、`work/`、
+`notes.md` 永远不会被自动打进 zip。

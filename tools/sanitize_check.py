@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Deterministic pre-submission sanitization & jargon linter (stdlib only).
 
-Scans files or directories for:
-  - LOCAL_PATH: local user/workspace absolute paths
+Scans files, directories, and .zip archives (read-only) for:
+  - LOCAL_PATH: local user/workspace absolute paths (incl. JSON-escaped & Linux /home/)
   - SECRET: tokens, API keys, private keys, JWTs, non-placeholder auth/cookie headers
   - PIPELINE_JARGON: internal pipeline/automation terms that do not belong in reports
 
@@ -15,6 +15,7 @@ import argparse
 import pathlib
 import re
 import sys
+import zipfile
 from typing import Iterable
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -23,10 +24,10 @@ if hasattr(sys.stderr, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
 
 SKIP_DIRS = {".git", "__pycache__", "node_modules", ".venv", "venv"}
+ARCHIVE_WARN_EXTS = {".tar", ".gz", ".tgz", ".7z", ".bz2", ".xz"}
 BINARY_EXTS = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svgz",
-    ".pdf", ".zip", ".tar", ".gz", ".7z", ".bz2", ".xz",
-    ".exe", ".dll", ".so", ".dylib", ".bin", ".pyc", ".pyo",
+    ".pdf", ".exe", ".dll", ".so", ".dylib", ".bin", ".pyc", ".pyo",
     ".woff", ".woff2", ".ttf", ".otf", ".mp4", ".mp3", ".wav",
     ".sqlite", ".db", ".jar", ".whl",
 }
@@ -40,10 +41,11 @@ PLACEHOLDER_WORDS = (
 # Check rules: (category, label, compiled regex)
 RULES: list[tuple[str, str, re.Pattern[str]]] = [
     # LOCAL_PATH
-    ("LOCAL_PATH", "windows-user-path", re.compile(r"[A-Za-z]:\\Users\\[^\s\"'`<>|]+", re.IGNORECASE)),
+    ("LOCAL_PATH", "windows-user-path", re.compile(r"[A-Za-z]:\\{1,2}Users\\{1,2}[^\s\"'`<>|]+", re.IGNORECASE)),
     ("LOCAL_PATH", "windows-user-path-posix", re.compile(r"[A-Za-z]:/Users/[^\s\"'`<>|]+", re.IGNORECASE)),
     ("LOCAL_PATH", "wsl-user-path", re.compile(r"/mnt/[a-z]/Users/[^\s\"'`<>|]+", re.IGNORECASE)),
     ("LOCAL_PATH", "macos-user-path", re.compile(r"/Users/[A-Za-z0-9._-]+/[^\s\"'`<>|]+")),
+    ("LOCAL_PATH", "linux-home-path", re.compile(r"/home/[A-Za-z0-9._-]+/[^\s\"'`<>|]+")),
     ("LOCAL_PATH", "workspace-name", re.compile(r"(?:网站漏洞研究|CodeBuddy|WorkPlace)")),
     # SECRET
     ("SECRET", "github-token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
@@ -56,6 +58,8 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
     ("SECRET", "cookie-header", re.compile(r"(?im)\bCookie\s*:\s*([^\r\n]{8,})")),
     # PIPELINE_JARGON
     ("PIPELINE_JARGON", "tier-label", re.compile(r"\bL[123](?:\.5)?\b(?=\s*(?:验证|复现|隔离|sandbox|verification|repro|gate|oracle))", re.IGNORECASE)),
+    ("PIPELINE_JARGON", "tier-label-hyphen", re.compile(r"\bL[123](?:\.5)?[-_](?:local|sandbox|canary|test|poc|repro|verify|verification|evidence|bundle|probe|run|gate|oracle)\b", re.IGNORECASE)),
+    ("PIPELINE_JARGON", "tier-label-const", re.compile(r"\bL[123](?:\.5)?-[A-Z0-9_-]{3,}\b")),
     ("PIPELINE_JARGON", "internal-artifact", re.compile(r"\b(?:verification_receipt|VERIFICATION_VERDICT|adversarial_validation|auto_validator_handoff|eval_rubric_score|eval_courtroom_adjudicate|No-Upward-Claim-Drift|GOLD_100|sec_research|Proof-Carrying)\b", re.IGNORECASE)),
     ("PIPELINE_JARGON", "clean-context-validator", re.compile(r"clean-context\s+validator", re.IGNORECASE)),
 ]
@@ -96,17 +100,9 @@ def iter_files(inputs: list[pathlib.Path]) -> Iterable[pathlib.Path]:
             print(f"WARN: Path not found: {target}", file=sys.stderr)
 
 
-def scan_file(path: pathlib.Path) -> list[tuple[int, str, str, str]]:
-    if is_probably_binary(path):
-        return []
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError as exc:
-        print(f"WARN: Cannot read {path}: {exc}", file=sys.stderr)
-        return []
-
+def scan_lines(lines: Iterable[str]) -> list[tuple[int, str, str, str]]:
     findings: list[tuple[int, str, str, str]] = []
-    for lineno, line in enumerate(text.splitlines(), start=1):
+    for lineno, line in enumerate(lines, start=1):
         for category, label, regex in RULES:
             match = regex.search(line)
             if not match:
@@ -122,25 +118,91 @@ def scan_file(path: pathlib.Path) -> list[tuple[int, str, str, str]]:
     return findings
 
 
+def scan_zip(path: pathlib.Path) -> tuple[int, list[tuple[str, int, str, str, str]], int]:
+    """Read-only scan of text members inside a .zip archive."""
+    scanned = 0
+    skipped = 0
+    results: list[tuple[str, int, str, str, str]] = []
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                member = info.filename
+                member_suffix = pathlib.PurePosixPath(member).suffix.lower()
+                if member_suffix in BINARY_EXTS:
+                    continue
+                if member_suffix in ARCHIVE_WARN_EXTS or member_suffix == ".zip":
+                    print(
+                        f"WARN: Skipped nested archive (extract and scan separately): {path}!{member}",
+                        file=sys.stderr,
+                    )
+                    skipped += 1
+                    continue
+                try:
+                    raw = zf.read(info)
+                except (OSError, RuntimeError, zipfile.BadZipFile) as exc:
+                    print(f"WARN: Cannot read {path}!{member}: {exc}", file=sys.stderr)
+                    continue
+                if b"\x00" in raw[:2048]:
+                    continue
+                scanned += 1
+                text = raw.decode("utf-8", errors="replace")
+                for lineno, category, label, snippet in scan_lines(text.splitlines()):
+                    results.append((f"{path}!{member}", lineno, category, label, snippet))
+    except (zipfile.BadZipFile, OSError) as exc:
+        print(f"WARN: Cannot inspect zip {path}: {exc}", file=sys.stderr)
+    return scanned, results, skipped
+
+
+def scan_file(path: pathlib.Path) -> list[tuple[int, str, str, str]]:
+    if is_probably_binary(path):
+        return []
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        print(f"WARN: Cannot read {path}: {exc}", file=sys.stderr)
+        return []
+    return scan_lines(text.splitlines())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Check reports/directories for local paths, secrets, and internal pipeline jargon."
+        description="Check reports/directories/.zip archives for local paths, secrets, and internal pipeline jargon."
     )
     parser.add_argument("paths", nargs="+", type=pathlib.Path, help="Files or directories to scan.")
     args = parser.parse_args()
 
     counts: dict[str, int] = {"LOCAL_PATH": 0, "SECRET": 0, "PIPELINE_JARGON": 0}
     total_files = 0
+    skipped_archives = 0
     for fpath in iter_files(args.paths):
+        suffix = fpath.suffix.lower()
+        if suffix == ".zip":
+            z_scanned, z_findings, z_skipped = scan_zip(fpath)
+            total_files += z_scanned
+            skipped_archives += z_skipped
+            for display_path, lineno, category, label, snippet in z_findings:
+                counts[category] = counts.get(category, 0) + 1
+                print(f"{display_path}:{lineno} [{category}:{label}] {snippet}")
+            continue
+        if suffix in ARCHIVE_WARN_EXTS:
+            print(
+                f"WARN: Skipped archive (inspect extracted files before submission): {fpath}",
+                file=sys.stderr,
+            )
+            skipped_archives += 1
+            continue
         total_files += 1
         for lineno, category, label, snippet in scan_file(fpath):
             counts[category] = counts.get(category, 0) + 1
             print(f"{fpath}:{lineno} [{category}:{label}] {snippet}")
 
     total_findings = sum(counts.values())
+    extra = f", skipped_archives={skipped_archives}" if skipped_archives else ""
     print(
         f"\nScanned {total_files} file(s): {total_findings} finding(s) "
-        f"(LOCAL_PATH={counts['LOCAL_PATH']}, SECRET={counts['SECRET']}, PIPELINE_JARGON={counts['PIPELINE_JARGON']})"
+        f"(LOCAL_PATH={counts['LOCAL_PATH']}, SECRET={counts['SECRET']}, PIPELINE_JARGON={counts['PIPELINE_JARGON']}{extra})"
     )
     return 1 if total_findings else 0
 

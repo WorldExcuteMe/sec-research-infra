@@ -294,8 +294,20 @@ def match_oss_scanner(entry: dict[str, Any], project_map: dict[str, str] | None)
     if override:
         key = override.lower()
         return project_map.get(key) or project_map.get(key.replace("_", "-"))
-    repo_short = entry["repo"].split("/", 1)[-1].lower()
-    return project_map.get(repo_short) or project_map.get(repo_short.replace("_", "-"))
+    repo = entry["repo"]
+    owner, short = (repo.split("/", 1)[0].lower(), repo.split("/", 1)[1].lower()) if "/" in repo else ("", repo.lower())
+    candidates = [short, short.replace("_", "-")]
+    if owner:
+        candidates.extend([
+            f"{owner}-{short}",
+            f"{owner}-{short}".replace("_", "-"),
+            f"{owner}_{short}",
+            f"{owner}_{short}".replace("_", "-"),
+        ])
+    for cand in candidates:
+        if cand in project_map:
+            return project_map[cand]
+    return None
 
 
 def parse_iso_utc(value: str) -> dt.datetime:
@@ -659,7 +671,7 @@ def main() -> int:
     now_utc = dt.datetime.now(dt.timezone.utc)
     since_dt = now_utc - dt.timedelta(days=args.days)
     since_iso = since_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    per_repo = max(1, min(args.per_repo, 100))
+    default_per_repo = max(1, min(args.per_repo, 100))
 
     headers, auth_source = get_auth_headers()
     rate_remaining = "unknown"
@@ -713,7 +725,8 @@ def main() -> int:
         platform = entry.get("platform", "-")
         language = entry.get("language", "-")
         oss_match = match_oss_scanner(entry, oss_scanner_map)
-        query = urllib.parse.urlencode({"since": since_iso, "per_page": per_repo})
+        entry_per_repo = max(1, min(int(entry.get("per_repo", default_per_repo)), 100))
+        query = urllib.parse.urlencode({"since": since_iso, "per_page": entry_per_repo})
         url = f"https://api.github.com/repos/{repo}/commits?{query}"
 
         try:
@@ -760,7 +773,7 @@ def main() -> int:
                 )
             elif e.code in (403, 429):
                 try:
-                    atom_commits = fetch_commits_via_atom(repo, since_dt, per_repo)
+                    atom_commits = fetch_commits_via_atom(repo, since_dt, entry_per_repo)
                     repo_summaries.append(
                         {
                             "repo": repo,
@@ -806,7 +819,10 @@ def main() -> int:
                 }
             )
 
-    ranked_commits.sort(key=lambda x: (x["score"], -x["age_days"]), reverse=True)
+    ranked_commits.sort(
+        key=lambda x: (x["score"], not bool(x.get("oss_scanner_match")), -x["age_days"]),
+        reverse=True,
+    )
 
     # Optional per-commit file lookup (strictly bounded by --details N)
     if args.details > 0:

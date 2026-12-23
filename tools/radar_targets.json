@@ -61,6 +61,7 @@
     "program": "ClickHouse OSS ($1,050-$1,250 P1)",
     "language": "C++",
     "focus": "clickhouse-server parser / memory / distributed protocol",
+    "per_repo": 100,
     "enabled": true
   },
   {
@@ -69,6 +70,7 @@
     "program": "Mattermost Public ($2k max)",
     "language": "Go/TS",
     "focus": "Server permissions / plugins / sync / websocket / export",
+    "per_repo": 40,
     "enabled": true
   },
   {

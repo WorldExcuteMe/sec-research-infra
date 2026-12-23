@@ -1,5 +1,0 @@
-# Paste into ~/.codex/config.toml (OpenAI Codex CLI)
-[mcp_servers.sec_research]
-command = "python"
-args = ["scripts/run_mcp.py"]
-cwd = "<ABS_PATH_TO_SEC_RESEARCH_INFRA>"

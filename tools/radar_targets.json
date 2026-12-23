@@ -1,0 +1,106 @@
+[
+  {
+    "repo": "Aiven-Open/karapace",
+    "platform": "Bugcrowd",
+    "program": "Aiven Managed Bug Bounty (up to $25k)",
+    "language": "Python",
+    "focus": "Kafka Schema Registry / REST Proxy / auth & serialization",
+    "enabled": true
+  },
+  {
+    "repo": "Aiven-Open/klaw",
+    "platform": "Bugcrowd",
+    "program": "Aiven Managed Bug Bounty (up to $25k)",
+    "language": "Java",
+    "focus": "Kafka governance / RBAC / approvals / multi-tenant API",
+    "enabled": true
+  },
+  {
+    "repo": "aiven/aiven-operator",
+    "platform": "Bugcrowd",
+    "program": "Aiven Managed Bug Bounty (up to $25k)",
+    "language": "Go",
+    "focus": "Kubernetes Operator reconciliation / secrets / RBAC",
+    "enabled": true
+  },
+  {
+    "repo": "Aiven-Open/pghoard",
+    "platform": "Bugcrowd",
+    "program": "Aiven Managed Bug Bounty (up to $25k)",
+    "language": "Python",
+    "focus": "PostgreSQL backup daemon / storage / archive / restore",
+    "enabled": true
+  },
+  {
+    "repo": "OctopusDeploy/Calamari",
+    "platform": "Bugcrowd",
+    "program": "Octopus Deploy (up to $6k)",
+    "language": "C#",
+    "focus": "Deployment execution engine / package extraction / script runner",
+    "enabled": true
+  },
+  {
+    "repo": "OctopusDeploy/Tentacle",
+    "platform": "Bugcrowd",
+    "program": "Octopus Deploy (up to $6k)",
+    "language": "C#",
+    "focus": "Agent RPC / TLS / file transfer / process lifecycle",
+    "enabled": true
+  },
+  {
+    "repo": "OctopusDeploy/Halibut",
+    "platform": "Bugcrowd",
+    "program": "Octopus Deploy (up to $6k)",
+    "language": "C#",
+    "focus": "RPC framing / streaming / connection & cancellation state",
+    "enabled": true
+  },
+  {
+    "repo": "ClickHouse/ClickHouse",
+    "platform": "Bugcrowd",
+    "program": "ClickHouse OSS ($1,050-$1,250 P1)",
+    "language": "C++",
+    "focus": "clickhouse-server parser / memory / distributed protocol",
+    "enabled": true
+  },
+  {
+    "repo": "mattermost/mattermost",
+    "platform": "Bugcrowd",
+    "program": "Mattermost Public ($2k max)",
+    "language": "Go/TS",
+    "focus": "Server permissions / plugins / sync / websocket / export",
+    "enabled": true
+  },
+  {
+    "repo": "auth0/auth0-spa-js",
+    "platform": "Bugcrowd",
+    "program": "Auth0 by Okta (up to $50k)",
+    "language": "TypeScript",
+    "focus": "OAuth2 / PKCE / token cache / redirect & origin checks",
+    "enabled": true
+  },
+  {
+    "repo": "auth0/auth0.js",
+    "platform": "Bugcrowd",
+    "program": "Auth0 by Okta (up to $50k)",
+    "language": "JavaScript",
+    "focus": "Cross-origin auth / token parsing / callback state",
+    "enabled": true
+  },
+  {
+    "repo": "freedomofpress/securedrop",
+    "platform": "Bugcrowd",
+    "program": "SecureDrop (up to $2.5k)",
+    "language": "Python",
+    "focus": "Auth / crypto / state transitions / legacy migration paths",
+    "enabled": true
+  },
+  {
+    "repo": "Chia-Network/chia-blockchain",
+    "platform": "HackerOne (cooldown)",
+    "program": "Chia Network ($5k-$50k Critical)",
+    "language": "Python/Rust",
+    "focus": "Consensus / mempool / wallet state machine / DataLayer",
+    "enabled": false
+  }
+]

@@ -1,9 +1,11 @@
 # Local engagements, evidence, and unsubmitted reports (never commit)
 runs/
+verify/cases/
 
 # Local-only backlog & radar outputs (never commit)
 backlog/TRACKER.md
 backlog/radar-*.md
+backlog/screen-*
 
 # Python / Node / Test artifacts
 __pycache__/

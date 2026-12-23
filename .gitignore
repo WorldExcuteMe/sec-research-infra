@@ -1,18 +1,21 @@
-# sec-research-infra — Strict Workspace .gitignore
-# Excludes local virtualenvs, credentials, runtime engagement runs, DB files,
-# machine-specific path reports, and ephemeral benchmark/radar outputs.
+# Local engagements, evidence, and unsubmitted reports (never commit)
+runs/
 
-# Python / Node / Tool Environments
-.venv/
-venv/
+# Local-only backlog & radar outputs (never commit)
+backlog/TRACKER.md
+backlog/radar-*.md
+
+# Python / Node / Test artifacts
 __pycache__/
 *.py[cod]
 *.egg-info/
+.venv/
+venv/
 .pytest_cache/
 .ruff_cache/
 node_modules/
 
-# Secrets, Cookies, Environment Files
+# Secrets, credentials, and environment files
 .env
 .env.*
 *.env
@@ -24,41 +27,8 @@ node_modules/
 *.p12
 *.pfx
 
-# Local Runtime Engagements & Archived Credentials
-runs/
-
-# Database Binaries, Raw Archives & Ephemeral Run Artifacts
-security_intelligence/db/*.db
-security_intelligence/db/*.db-shm
-security_intelligence/db/*.db-wal
-security_intelligence/db/backups/
-security_intelligence/01_vulnerability_records/raw/
-security_intelligence/02_academic_research/pdfs/
-security_intelligence/02_academic_research/raw/
-security_intelligence/03_patch_intelligence/diffs/
-security_intelligence/06_vulnerability_patterns/*_research.json
-security_intelligence/08_research_memory/
-security_intelligence/09_experiment_records/
-security_intelligence/10_failed_cases/
-security_intelligence/11_evidence_records/
-security_intelligence/13_data_sources/environment_health_report.json
-security_intelligence/13_data_sources/tool_registry.json
-security_intelligence/14_sync_logs/
-security_intelligence/15_benchmark_records/
-
-# Third-party Cloned Reference Repos & Legacy Snapshots
-knowledge/_src/
-.agent_versions/
-repos_deriv/
-clean-targets.*
-
-# OS / IDE Clutter
-.DS_Store
-Thumbs.db
+# Temp & OS clutter
 *.tmp
 *.log
-
-# local upgrade snapshots & sandbox scratch (never commit research data)
-security_intelligence/backups/
-.tmp_testenv/
-pytest-of-*/
+.DS_Store
+Thumbs.db

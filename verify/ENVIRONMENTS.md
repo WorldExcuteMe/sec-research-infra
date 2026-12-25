@@ -5,14 +5,24 @@
 
 ## 源码固定
 
-```powershell
-py -3.12 verify/tools/case.py pin <slug> https://github.com/owner/repo <commit> --path src/pkg --name repo
-git -C verify\cases\<slug>\src\repo rev-parse HEAD
+```bash
+# 100GB 远端 Linux 深耕推荐全量克隆（支持 git log --all / git log -S / Final release 核对）
+python3 verify/tools/case.py pin <slug> https://github.com/owner/repo <commit> --full --name repo
+# 仅单模块快验时可用稀疏浅克隆（注意：blobless 浅克隆严禁跑 git log -S）
+python3 verify/tools/case.py pin <slug> https://github.com/owner/repo <commit> --path src/pkg --name repo
+git -C verify/cases/<slug>/src/repo rev-parse HEAD
 ```
 
-用 commit，不用浮动的 main。记录到 `target.lock.json`。如果只读一个包，
-用 `--path` 稀疏 checkout，别拉整个 monorepo。`work/` 里的下载、wheel、
+*(Windows 本地可将 `python3` 替换为 `py -3.12`。)*
+
+用 commit，不用浮动的 main。记录到 `target.lock.json`。`work/` 里的下载、wheel、
 临时数据库都可删；`src/` 的 commit 不能悄悄改。
+
+## 远端 Linux 环境（agy `--remote-agent`）
+
+- 动手前先看 `backlog/env-capabilities.json`（由 `bash tools/bootstrap_remote.sh` 生成）。
+- 需要语言工具链或本地服务时按需安装：`bash tools/bootstrap_remote.sh --stack go,rust,node,java,cpp,python,services,docker`。
+- **Docker 优先、原生降级**：托管容器/microVM 未必开放嵌套 Docker daemon（`docker_usable: false`）。此时不要死磕 DinD，直接用原生运行时和本地进程（如临时目录 `initdb`/`postgres`、`redis-server --port <ephemeral>`、`sqlite3`）绑定 `127.0.0.1` 完成真实链路验证。
 
 ## 本地 Python 程序
 
@@ -32,10 +42,11 @@ git -C verify\cases\<slug>\src\repo rev-parse HEAD
   生产站点做输入。
 - 数据库用临时目录/内存实例，结束后删除；不要复用真实数据。
 
-## 最小复现脚本
+## 最小复现脚本与属性测试
 
 - 放 `poc/`，从固定输入生成输出，断言失败的退出码必须非零。
 - 用 `verify/tools/case.py run <slug> <label> -- ...` 保存输出和退出码。
+- 对解析差分（LangSec）、状态机非单调翻转等不变量，优先在 100GB 远端 Linux 上写轻量**可执行属性/差分探针**（如 Python `hypothesis`、Rust `proptest`、`go test -fuzz`），直接拿反例而非停留在纸面推理。
 - 如果同一脚本要测多种情况，在 JSON 或 stdout 中逐项写 `true/false`，
   不用含糊的“看起来成功”。
 - 不要留真实 API key、会话 Cookie、Authorization、私钥；需要时用

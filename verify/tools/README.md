@@ -1,12 +1,12 @@
 # case.py
 
 一个小型、只用标准库的验证工作台脚手架。从仓库根目录运行
-`py -3.12 verify/tools/case.py --help`。
+`python3 verify/tools/case.py --help`（Windows 本地可用 `py -3.12`）。
 
 ## new
 
-```powershell
-py -3.12 verify/tools/case.py new <slug> [--source <report.md>] [--title <title>]
+```bash
+python3 verify/tools/case.py new <slug> [--source <report.md>] [--title <title>]
 ```
 
 在 `verify/cases/<slug>/` 建 `claim.md`、`notes.md`、`target.lock.json` 和
@@ -15,18 +15,20 @@ py -3.12 verify/tools/case.py new <slug> [--source <report.md>] [--title <title>
 
 ## pin
 
-```powershell
-py -3.12 verify/tools/case.py pin <slug> <repo-url> <commit> [--name <repo>] [--path <path> ...]
+```bash
+python3 verify/tools/case.py pin <slug> <repo-url> <commit> [--name <repo>] [--full | --path <path> ...]
 ```
 
-稀疏、blobless 的浅 fetch，check 出精确 commit，写入 `target.lock.json`
-的 `sources`。`--path` 可重复，用于只取需要的子目录。不运行构建，也不改
-源码。拉取或 checkout 失败会删掉未完成的 `src/<name>`，可原地重试。
+默认做稀疏、blobless 的浅 fetch；在 100GB 远端 Linux 深耕时传 **`--full`**
+拉取完整提交历史、blobs 与 tags（支持 `git log --all`、`git log -S` 与最新 Final release 核对，
+不可与 `--path` 同时使用）。精确 checkout 目标 commit 并写入 `target.lock.json`
+的 `sources`（含 `full_clone` 字段）。不运行构建，也不改源码。拉取或 checkout
+失败会删掉未完成的 `src/<name>`，可原地重试。
 
 ## run
 
-```powershell
-py -3.12 verify/tools/case.py run [--cwd <rel>] [--timeout <s>] [--force] <slug> <label> -- <command> [args...]
+```bash
+python3 verify/tools/case.py run [--cwd <rel>] [--timeout <s>] [--force] <slug> <label> -- <command> [args...]
 ```
 
 在案例根目录（或 `--cwd` 的相对目录）运行命令，保存：
@@ -45,8 +47,8 @@ py -3.12 verify/tools/case.py run [--cwd <rel>] [--timeout <s>] [--force] <slug>
 
 ## seal
 
-```powershell
-py -3.12 verify/tools/case.py seal [--ack-attachments] <slug>
+```bash
+python3 verify/tools/case.py seal [--ack-attachments] <slug>
 ```
 
 要求 `report/report.md` 存在。只处理 `report/`；拒绝软链接、`.git`/`node_modules`

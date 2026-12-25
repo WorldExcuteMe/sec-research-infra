@@ -1,6 +1,6 @@
-# sec-research-infra (Lean v4)
+# sec-research-infra (Lean V5 · AGY Remote Linux Edition)
 
-极简安全研究工作区：**双通道发现（本源架构深挖 Critical/High + 新鲜后端 Diff 快筛）** + 不变量证明断裂 + 最小单测闭环。
+双通道反偷懒安全研究工作区：**本源架构深挖 Critical/High（自适应切片 + 多 Agent 强 Schema 编排 + Stop Hook 硬门禁）** + 新鲜后端 Diff 快筛 + 100GB 远端 Linux 单闭环冷证伪。
 
 > 旧版重型框架（v3.1）已保存在本地备份标签 `v3.1-heavy-infra-archive`（未推送远端）。
 
@@ -8,46 +8,53 @@
 
 ```text
 .
-├── AGENTS.md                 # 核心纪律（只管验证下限，不封探索上限）
-├── backlog/
-│   ├── README.md             # 说明（已追踪）
-│   ├── TRACKER.md            # 本地存货与撞车账本（gitignored）
-│   ├── radar-latest.md       # 最新雷达榜单（gitignored）
-│   ├── radar-diffs-latest.md # Top N 新鲜后端逻辑精简 diff 包（gitignored）
-│   └── screen-shortlist.*    # H1/Bugcrowd 项目筛选榜单（gitignored）
+├── AGENTS.md                        # 核心纪律（≤60 行，只管下限不封上限）
+├── .agents/
+│   ├── hooks.json                   # Stop Hook：防提前满足偷懒门禁
+│   ├── hooks/anti_satisficing_stop.py
+│   └── skills/deep-audit-v5/SKILL.md # 按需加载的 V5 深耕完整操作手册
 ├── tools/
-│   ├── screen.py             # H1/Bugcrowd 开源赏金目标筛选与打分（纯标准库）
-│   ├── radar_targets.json    # 活跃赏金目标仓配置（支持每仓 per_repo 覆盖）
-│   ├── fresh_commit_radar.py # v2：新鲜提交评分 + oss-scanner 避坑 + Diff 级直出
-│   └── sanitize_check.py     # 提交前确定性脱敏门禁（纯标准库，支持 .zip 透扫）
-└── runs/                     # 本地验证与报告产物（gitignored）
+│   ├── bootstrap_remote.sh          # 远端 Linux 分层环境引导 + Docker/原生服务探测
+│   ├── wave0_slice.py               # Wave-0：软性温度检查 + 三雷达 + 自适应切片
+│   ├── audit_workflow.py            # run_workflow 多切片编排（断点续扫 + Wave 2/3）
+│   ├── screen.py                    # H1/Bugcrowd 开源赏金目标筛选（纯标准库）
+│   ├── radar_targets.json           # 活跃赏金目标仓配置（支持每仓 per_repo）
+│   ├── fresh_commit_radar.py        # v2：新鲜提交评分 + oss-scanner 避坑 + Diff 级直出
+│   └── sanitize_check.py            # 提交前确定性脱敏门禁（支持 .zip 透扫）
+├── verify/                          # 统一冷证伪、运行记录与封包工作台（Linux 优先）
+│   ├── tools/case.py                # new / pin --full / run / seal
+│   └── cases/                       # 本地案例、源码、audit/ 与报告（gitignored）
+├── backlog/                         # 本地账本、雷达与运行时状态（大部分 gitignored）
+└── runs/                            # 历史验证与报告产物（gitignored）
 ```
 
-## 快速开始
+## 快速开始（`agy --remote-agent` 远端 Linux）
 
-### 1. 拓展开源赏金目标（通道 A：本源深挖选靶）
+### 1. 初始化远端环境（Base <30s + 按需装栈）
 ```bash
-python tools/screen.py --oss-only --platform bugcrowd --top 25
+bash tools/bootstrap_remote.sh
+bash tools/bootstrap_remote.sh --stack go,python,services
 ```
-复用 `runs/_data/` 缓存，需更新数据时加 `--refresh`。
+生成 `backlog/env-capabilities.json`；若托管容器无嵌套 Docker 权限，会自动推荐使用原生本地服务（`--stack services`）。
 
-### 2. 跑新鲜提交雷达并导出后端精简 Diff（通道 B：快筛）
+### 2. 深耕一个仓库（Track A · 3–4 小时断点续扫）
 ```bash
-python tools/fresh_commit_radar.py \
-  --days 14 \
-  --dump-diffs 10 \
-  --out backlog/radar-latest.md \
-  --diffs-out backlog/radar-diffs-latest.md
+python3 verify/tools/case.py new <slug> --title "<target>"
+python3 verify/tools/case.py pin <slug> https://github.com/<owner>/<repo> <commit> --full --name repo
+python3 tools/wave0_slice.py --case <slug> --repo <owner>/<repo> --activate
 ```
-常用参数：`--repo owner/repo`、`--platform Bugcrowd`、`--include-oss-scanner-diffs`、`--skip-oss-scanner`。
-
-### 3. 提交前脱敏与术语门禁
+随后在 `agy` 中用 `run_workflow` 运行 `tools/audit_workflow.py`（传入 `Args={"case_dir": "verify/cases/<slug>"}`），完成后执行：
 ```bash
-python tools/sanitize_check.py runs/<target>/submission/
+python3 verify/tools/case.py seal <slug>
 ```
-命中本机绝对路径（含 JSON 转义与 Linux `/home/`）、疑似凭据/Token/Cookie/私钥或内部流水线术语时返回退出码 `1`；`.zip` 会只读透扫文本成员，其他压缩包会提示先解压再扫。
 
-### 4. 推荐轻量 CLI 工具（Windows `winget`）
-```powershell
-winget install --exact BurntSushi.ripgrep.MSVC sharkdp.fd ast-grep.ast-grep jqlang.jq
+### 3. 快筛新鲜提交（Track B）
+```bash
+python3 tools/fresh_commit_radar.py --days 14 --dump-diffs 10 \
+  --out backlog/radar-latest.md --diffs-out backlog/radar-diffs-latest.md
+```
+
+### 4. 拓展开源赏金目标
+```bash
+python3 tools/screen.py --oss-only --platform bugcrowd --top 25
 ```

@@ -1,0 +1,12 @@
+{
+  "v5-anti-satisficing-gate": {
+    "enabled": true,
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 hooks/anti_satisficing_stop.py",
+        "timeout": 15
+      }
+    ]
+  }
+}

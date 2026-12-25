@@ -143,21 +143,34 @@ def cmd_pin(args: argparse.Namespace) -> int:
         return fail(f"source directory already exists and is not empty: {dest.relative_to(ROOT)}")
     dest.mkdir(parents=True, exist_ok=True)
 
-    steps: list[tuple[list[str], Path | None]] = [
-        (["init", "-q", str(dest)], None),
-        (["-C", str(dest), "config", "core.autocrlf", "false"], None),
-        (["-C", str(dest), "remote", "add", "origin", repo], None),
-        (
-            ["-C", str(dest), "fetch", "--depth", "1", "--filter=blob:none", "origin", commit],
-            None,
-        ),
-    ]
-    if args.path:
-        steps += [
-            (["-C", str(dest), "sparse-checkout", "init", "--cone"], None),
-            (["-C", str(dest), "sparse-checkout", "set", *args.path], None),
+    if args.full and args.path:
+        shutil.rmtree(dest, ignore_errors=True)
+        return fail("--full cannot be combined with sparse --path")
+
+    if args.full:
+        steps: list[tuple[list[str], Path | None]] = [
+            (["init", "-q", str(dest)], None),
+            (["-C", str(dest), "config", "core.autocrlf", "false"], None),
+            (["-C", str(dest), "remote", "add", "origin", repo], None),
+            (["-C", str(dest), "fetch", "--tags", "origin"], None),
+            (["-C", str(dest), "checkout", "-q", "--detach", commit], None),
         ]
-    steps += [(["-C", str(dest), "checkout", "-q", "--detach", "FETCH_HEAD"], None)]
+    else:
+        steps = [
+            (["init", "-q", str(dest)], None),
+            (["-C", str(dest), "config", "core.autocrlf", "false"], None),
+            (["-C", str(dest), "remote", "add", "origin", repo], None),
+            (
+                ["-C", str(dest), "fetch", "--depth", "1", "--filter=blob:none", "origin", commit],
+                None,
+            ),
+        ]
+        if args.path:
+            steps += [
+                (["-C", str(dest), "sparse-checkout", "init", "--cone"], None),
+                (["-C", str(dest), "sparse-checkout", "set", *args.path], None),
+            ]
+        steps += [(["-C", str(dest), "checkout", "-q", "--detach", "FETCH_HEAD"], None)]
 
     for argv, cwd in steps:
         p = run_git(argv, cwd)
@@ -182,6 +195,7 @@ def cmd_pin(args: argparse.Namespace) -> int:
             "commit": commit,
             "path": dest.relative_to(case).as_posix(),
             "sparse_paths": args.path,
+            "full_clone": bool(args.full),
             "head": head.stdout.strip(),
         }
     )
@@ -430,6 +444,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("commit")
     p.add_argument("--name", help="directory name under src/ (default: repository name)")
     p.add_argument("--path", action="append", default=[], help="sparse-checkout path; repeatable")
+    p.add_argument(
+        "--full",
+        action="store_true",
+        help="fetch full history, blobs, and tags (recommended on 100GB remote Linux for git log -S and release checks)",
+    )
     p.set_defaults(func=cmd_pin)
 
     p = sub.add_parser("run", help="run a command and record its raw result")

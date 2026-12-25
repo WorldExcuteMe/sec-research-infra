@@ -6,6 +6,7 @@ verify/cases/
 backlog/TRACKER.md
 backlog/radar-*.md
 backlog/screen-*
+backlog/ceiling-*
 backlog/active-audit.json
 backlog/env-capabilities.json
 backlog/.stop-hook-state.json

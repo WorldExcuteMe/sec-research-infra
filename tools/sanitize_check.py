@@ -62,6 +62,10 @@ RULES: list[tuple[str, str, re.Pattern[str]]] = [
     ("PIPELINE_JARGON", "tier-label-const", re.compile(r"\bL[123](?:\.5)?-[A-Z0-9_-]{3,}\b")),
     ("PIPELINE_JARGON", "internal-artifact", re.compile(r"\b(?:verification_receipt|VERIFICATION_VERDICT|adversarial_validation|auto_validator_handoff|eval_rubric_score|eval_courtroom_adjudicate|No-Upward-Claim-Drift|GOLD_100|sec_research|Proof-Carrying)\b", re.IGNORECASE)),
     ("PIPELINE_JARGON", "clean-context-validator", re.compile(r"clean-context\s+validator", re.IGNORECASE)),
+    ("PIPELINE_JARGON", "wave-label", re.compile(r"\bWave\s*[0-3](?:\.5)?\b", re.IGNORECASE)),
+    ("PIPELINE_JARGON", "v6-workflow-term", re.compile(r"\b(?:Shadowing\s+Probe|Anti-Satisficing|Lean\s+V[456]|Swarm-Native|cold_falsification|dropped_low_ev|out_of_policy|EV\s+(?:Gate|Kill\s+Gate|assessment)|dual[- ]lens|Track\s+[AB]|Stop[- ]Hook)\b", re.IGNORECASE)),
+    ("PIPELINE_JARGON", "slice-id", re.compile(r"\bslice-\d{2}(?:-[a-z0-9-]+)?\b", re.IGNORECASE)),
+    ("PIPELINE_JARGON", "internal-cand-id", re.compile(r"\b(?:WS|WC|SB|IF)-\d{2}\b|\bC-\d{2}\b")),
 ]
 
 

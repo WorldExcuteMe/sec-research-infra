@@ -1,0 +1,64 @@
+id: java-exec-process
+language: java
+severity: warning
+message: "OS command execution sink — verify argument array isolation, path resolution, and untrusted input reachability."
+rule:
+  any:
+    - pattern: Runtime.getRuntime().exec($$$ARGS)
+    - pattern: new ProcessBuilder($$$ARGS)
+---
+id: java-unsafe-deser
+language: java
+severity: error
+message: "Java unsafe deserialization sink (ObjectInputStream/XMLDecoder) — check resolveClass allowlist and untrusted input."
+rule:
+  any:
+    - pattern: new ObjectInputStream($$$ARGS)
+    - pattern: new XMLDecoder($$$ARGS)
+    - pattern: $OIS.readObject()
+    - pattern: $DEC.readObject()
+---
+id: java-expr-template-eval
+language: java
+severity: error
+message: "Expression or template evaluation sink (SpEL/OGNL/ScriptEngine) — check for code/expression injection."
+rule:
+  any:
+    - pattern: $PARSER.parseExpression($$$ARGS)
+    - pattern: new SpelExpressionParser($$$ARGS)
+    - pattern: Ognl.getValue($$$ARGS)
+    - pattern: Ognl.setValue($$$ARGS)
+    - pattern: $ENGINE.eval($$$ARGS)
+    - pattern: $MGR.getEngineByName($$$ARGS)
+---
+id: java-raw-sql
+language: java
+severity: warning
+message: "Raw JDBC Statement execution — check for concatenated/interpolated SQL instead of PreparedStatement."
+rule:
+  any:
+    - pattern: $STMT.execute($SQL)
+    - pattern: $STMT.executeQuery($SQL)
+    - pattern: $STMT.executeUpdate($SQL)
+constraints:
+  SQL:
+    kind: binary_expression
+---
+id: java-auth-permitall
+language: java
+severity: warning
+message: "Permissive auth/security rule (@PermitAll / permitAll / ignoring) — verify endpoint sensitivity and path-matching differentials."
+rule:
+  any:
+    - pattern: "@PermitAll"
+    - pattern: $CFG.permitAll()
+    - pattern: $CFG.ignoring()
+    - pattern: $CFG.antMatchers($$$P).permitAll()
+    - pattern: $CFG.requestMatchers($$$P).permitAll()
+---
+id: java-zip-entry-name
+language: java
+severity: warning
+message: "ZipEntry.getName() used — verify canonical path containment check against ZipSlip traversal."
+rule:
+  pattern: $ENTRY.getName()

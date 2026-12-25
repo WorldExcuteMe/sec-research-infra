@@ -2,10 +2,13 @@
 """Small verification-case helper for the Lean v4 workspace.
 
 Subcommands:
-  new   create verify/cases/<slug>/ with the minimal layout
-  pin   fetch an exact git commit (optionally sparse) into src/
-  run   run a command, keep stdout/stderr/exit code and a JSON record
-  seal  sanitize and package report/ only
+  new            create verify/cases/<slug>/ with the minimal layout
+  pin            fetch an exact git commit (optionally sparse) into src/
+  worktree       create detached isolated worktree at work/wt_<name>
+  worktree-clean remove isolated work/wt_<name> worktree(s) and prune
+  run            run a command, keep stdout/stderr/exit code and a JSON record
+  seal           sanitize and package report/ only
+  export         sanitize and package a per-finding submission pack
 """
 from __future__ import annotations
 
@@ -204,6 +207,153 @@ def cmd_pin(args: argparse.Namespace) -> int:
     return 0
 
 
+def checked_label(value: str, field: str = "label") -> str:
+    if not LABEL_RE.fullmatch(value) or ".." in value:
+        raise ValueError(f"{field} may contain letters, digits, dot, underscore and dash only")
+    return value
+
+
+def is_git_repo(path: Path) -> bool:
+    if not path.is_dir():
+        return False
+    p = run_git(["-C", str(path), "rev-parse", "--git-dir"])
+    return p.returncode == 0
+
+
+def parse_worktree_paths(src_repo: Path) -> list[Path]:
+    p = run_git(["-C", str(src_repo), "worktree", "list", "--porcelain"])
+    if p.returncode != 0:
+        return []
+    paths: list[Path] = []
+    for line in p.stdout.splitlines():
+        if line.startswith("worktree "):
+            raw = line[len("worktree ") :].strip()
+            if raw:
+                paths.append(Path(raw).resolve())
+    return paths
+
+
+def resolve_source_repos(case: Path, source: str | None) -> list[Path]:
+    src_root = (case / "src").resolve()
+    if source is not None:
+        checked_label(source, "source")
+        src_dir = (src_root / source).resolve()
+        if src_root not in src_dir.parents:
+            raise ValueError("--source must stay inside src/")
+        if not is_git_repo(src_dir):
+            raise ValueError(f"src/{source} is not a git repository")
+        return [src_dir]
+    if not src_root.is_dir():
+        return []
+    return sorted(p.resolve() for p in src_root.iterdir() if is_git_repo(p))
+
+
+def cmd_worktree(args: argparse.Namespace) -> int:
+    case = case_path(args.slug)
+    name = checked_label(args.name, "name")
+    source = checked_label(args.source, "source")
+    src_root = (case / "src").resolve()
+    src_dir = (src_root / source).resolve()
+    if src_root not in src_dir.parents:
+        return fail("--source must stay inside src/")
+    if not is_git_repo(src_dir):
+        return fail(f"source is not a git repository: {(case / 'src' / source).relative_to(ROOT)}")
+
+    work_dir = (case / "work").resolve()
+    work_dir.mkdir(parents=True, exist_ok=True)
+    dest = (work_dir / f"wt_{name}").resolve()
+    if dest.parent != work_dir:
+        return fail("worktree destination escaped work/")
+    if dest.exists() or (case / "work" / f"wt_{name}").is_symlink():
+        return fail(f"worktree destination already exists: {dest.relative_to(ROOT)}")
+
+    p = run_git(["-C", str(src_dir), "worktree", "add", "--detach", str(dest), "HEAD"])
+    if p.returncode != 0:
+        sys.stderr.write(p.stdout)
+        sys.stderr.write(p.stderr)
+        return fail(f"git worktree add failed ({p.returncode})", p.returncode)
+
+    print(dest.relative_to(ROOT).as_posix())
+    return 0
+
+
+def cmd_worktree_clean(args: argparse.Namespace) -> int:
+    case = case_path(args.slug)
+    work_dir = (case / "work").resolve()
+    target_name: str | None = None
+    if args.name is not None:
+        target_name = f"wt_{checked_label(args.name, 'name')}"
+    repos = resolve_source_repos(case, args.source)
+    if not repos:
+        print("no git repositories found under src/")
+        return 0
+
+    removed: list[str] = []
+    errors = 0
+    for src_repo in repos:
+        registered = [
+            wt
+            for wt in parse_worktree_paths(src_repo)
+            if wt.parent == work_dir and wt.name.startswith("wt_")
+        ]
+        if target_name is not None:
+            raw_wanted = work_dir / target_name
+            if raw_wanted.is_symlink():
+                raw_wanted.unlink()
+                rel = raw_wanted.relative_to(ROOT).as_posix() if ROOT in raw_wanted.parents else str(raw_wanted)
+                removed.append(f"{rel} (unlinked symlink)")
+                run_git(["-C", str(src_repo), "worktree", "prune"])
+                continue
+            wanted = raw_wanted.resolve()
+            targets = [wt for wt in registered if wt == wanted]
+            if not targets and wanted.exists() and wanted.parent == work_dir:
+                # Check if this directory belongs to src_repo (or if --source was explicit).
+                git_file = wanted / ".git"
+                belongs = args.source is not None
+                if not belongs and git_file.is_file():
+                    try:
+                        content = git_file.read_text(encoding="utf-8", errors="replace")
+                        belongs = str(src_repo) in content
+                    except OSError:
+                        pass
+                if belongs:
+                    targets = [wanted]
+        else:
+            targets = registered
+
+        for wt in targets:
+            wt_rel = wt.relative_to(ROOT).as_posix() if ROOT in wt.parents else str(wt)
+            if wt in registered:
+                rm = run_git(["-C", str(src_repo), "worktree", "remove", "--force", str(wt)])
+                if rm.returncode == 0:
+                    removed.append(wt_rel)
+                    continue
+                if not wt.exists():
+                    removed.append(f"{wt_rel} (pruned)")
+                    continue
+                sys.stderr.write(rm.stdout + rm.stderr)
+                errors += 1
+            elif wt.parent == work_dir and wt.name.startswith("wt_") and wt.exists():
+                rm = run_git(["-C", str(src_repo), "worktree", "remove", "--force", str(wt)])
+                if rm.returncode == 0:
+                    removed.append(wt_rel)
+                else:
+                    shutil.rmtree(wt)
+                    removed.append(f"{wt_rel} (removed dir)")
+
+        prune = run_git(["-C", str(src_repo), "worktree", "prune"])
+        if prune.returncode != 0:
+            sys.stderr.write(prune.stdout + prune.stderr)
+            errors += 1
+
+    if removed:
+        print("cleaned worktrees: " + ", ".join(removed))
+    else:
+        suffix = f" for {target_name}" if target_name else ""
+        print(f"no matching worktrees found{suffix} (pruned)")
+    return 1 if errors else 0
+
+
 def source_snapshot(case: Path) -> list[dict]:
     """Record the pinned worktrees' HEAD and dirty-diff fingerprint."""
     lock = read_json(case / "target.lock.json", {})
@@ -334,23 +484,36 @@ def load_sanitizer():
     return module
 
 
-def check_report_tree(report: Path, ack_attachments: bool):
+def run_sanitizer(target: Path) -> bool:
+    proc = subprocess.run(
+        [sys.executable, str(SANITIZER), str(target)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    return proc.returncode == 0 and "WARN:" not in (proc.stdout + proc.stderr)
+
+
+def check_report_tree(report: Path, ack_attachments: bool, label: str = "report/"):
     """Reject everything the text sanitizer would skip or follow."""
     sc = load_sanitizer()
     if report.is_symlink():
-        return None, "report/ must not be a symlink"
+        return None, f"{label} must not be a symlink"
     entries = list(report.rglob("*"))
     archive_exts = set(sc.ARCHIVE_WARN_EXTS) | {".zip"}
     for p in entries:
         rel = p.relative_to(report).as_posix()
         if p.is_symlink():
-            return None, f"symlink is not allowed in report/: {rel}"
+            return None, f"symlink is not allowed in {label}: {rel}"
         if any(part in sc.SKIP_DIRS for part in p.relative_to(report).parts):
-            return None, f"skipped directory is not allowed in report/: {rel}"
+            return None, f"skipped directory is not allowed in {label}: {rel}"
         try:
             p.resolve().relative_to(report.resolve())
         except ValueError:
-            return None, f"path escapes report/: {rel}"
+            return None, f"path escapes {label}: {rel}"
         if p.is_file() and p.suffix.lower() in archive_exts:
             return None, f"archive is not scanned; unpack it or attach plain text: {rel}"
     files = sorted(p for p in entries if p.is_file())
@@ -381,16 +544,7 @@ def cmd_seal(args: argparse.Namespace) -> int:
     files, tree_error = check_report_tree(report, args.ack_attachments)
     if tree_error:
         return fail(tree_error)
-    before = subprocess.run(
-        [sys.executable, str(SANITIZER), str(report)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    sys.stdout.write(before.stdout)
-    sys.stderr.write(before.stderr)
-    if before.returncode != 0 or "WARN:" in (before.stdout + before.stderr):
+    if not run_sanitizer(report):
         return fail("sanitize_check found issues; report/ was not sealed", 1)
 
     manifest = report / "SHA256SUMS.txt"
@@ -402,16 +556,7 @@ def cmd_seal(args: argparse.Namespace) -> int:
     write_text(manifest, "\n".join(lines) + "\n")
 
     # Run again so the final directory, including the new manifest, is clean.
-    after = subprocess.run(
-        [sys.executable, str(SANITIZER), str(report)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-    )
-    sys.stdout.write(after.stdout)
-    sys.stderr.write(after.stderr)
-    if after.returncode != 0 or "WARN:" in (after.stdout + after.stderr):
+    if not run_sanitizer(report):
         return fail("sanitize_check found issues after manifest creation", 1)
 
     tmp = zip_path.with_name(zip_path.name + ".tmp")
@@ -423,6 +568,71 @@ def cmd_seal(args: argparse.Namespace) -> int:
     zip_digest = digest(zip_path.read_bytes())
     write_text(sha_path, f"{zip_digest}  {zip_path.name}\n")
     print(f"sealed {zip_path.relative_to(ROOT)} ({len(all_files)} files, sha256={zip_digest})")
+    return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    case = case_path(args.slug)
+    finding = checked_label(args.finding, "finding")
+    if Path(args.dir).is_absolute():
+        return fail("--dir must be relative to the case directory")
+    raw_dir = case / args.dir
+    if raw_dir.is_symlink():
+        return fail("--dir must not be a symlink")
+    resolved_case = case.resolve()
+    target_dir = raw_dir.resolve()
+    if resolved_case not in target_dir.parents:
+        return fail("--dir must stay strictly inside the case directory")
+    if not target_dir.is_dir():
+        return fail(f"export directory does not exist: {args.dir}")
+
+    report_file = target_dir / "report.md"
+    if not report_file.is_file() or report_file.is_symlink():
+        return fail(f"{args.dir}/report.md is missing")
+    if report_file.stat().st_size == 0 or not report_file.read_text(encoding="utf-8", errors="replace").strip():
+        return fail(f"{args.dir}/report.md is empty")
+    if not SANITIZER.is_file():
+        return fail(f"sanitizer not found: {SANITIZER}")
+
+    submissions_dir = case / "submissions"
+    submissions_dir.mkdir(parents=True, exist_ok=True)
+    zip_path = submissions_dir / f"{args.slug}-{finding}.zip"
+    sha_path = submissions_dir / f"{args.slug}-{finding}.zip.sha256"
+    for old in (zip_path, sha_path):
+        if old.exists():
+            old.unlink()
+
+    files, tree_error = check_report_tree(target_dir, args.ack_attachments, label=f"{args.dir}/")
+    if tree_error:
+        return fail(tree_error)
+    if not run_sanitizer(target_dir):
+        return fail(f"sanitize_check found issues; {args.dir}/ was not exported", 1)
+
+    manifest = target_dir / "MANIFEST.sha256"
+    lines = []
+    for p in files:
+        if p == manifest:
+            continue
+        lines.append(f"{digest(p.read_bytes())}  {p.relative_to(target_dir).as_posix()}")
+    write_text(manifest, "\n".join(lines) + "\n")
+
+    if not run_sanitizer(target_dir):
+        return fail("sanitize_check found issues after MANIFEST.sha256 creation", 1)
+
+    tmp = zip_path.with_name(zip_path.name + ".tmp")
+    all_files = sorted(p for p in target_dir.rglob("*") if p.is_file())
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+        for p in all_files:
+            zf.write(p, arcname=p.relative_to(target_dir).as_posix())
+    os.replace(tmp, zip_path)
+
+    if not run_sanitizer(zip_path):
+        zip_path.unlink(missing_ok=True)
+        return fail("sanitize_check found issues inside exported zip; archive removed", 1)
+
+    zip_digest = digest(zip_path.read_bytes())
+    write_text(sha_path, f"{zip_digest}  {zip_path.name}\n")
+    print(f"exported {zip_path.relative_to(ROOT).as_posix()} ({len(all_files)} files, sha256={zip_digest})")
     return 0
 
 
@@ -451,6 +661,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.set_defaults(func=cmd_pin)
 
+    p = sub.add_parser("worktree", help="create detached isolated worktree at work/wt_<name>")
+    p.add_argument("slug")
+    p.add_argument("name")
+    p.add_argument("--source", default="repo", help="directory name under src/ (default: repo)")
+    p.set_defaults(func=cmd_worktree)
+
+    p = sub.add_parser("worktree-clean", help="remove isolated work/wt_<name> worktree(s) and prune")
+    p.add_argument("slug")
+    p.add_argument("--name", default=None, help="remove only work/wt_<name> (default: all work/wt_*)")
+    p.add_argument("--source", default=None, help="limit to src/<source> (default: all git repos under src/)")
+    p.set_defaults(func=cmd_worktree_clean)
+
     p = sub.add_parser("run", help="run a command and record its raw result")
     p.add_argument("slug")
     p.add_argument("label")
@@ -468,6 +690,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="confirm you manually inspected binary files such as screenshots/PDFs",
     )
     p.set_defaults(func=cmd_seal)
+
+    p = sub.add_parser("export", help="sanitize and package a per-finding submission pack")
+    p.add_argument("slug")
+    p.add_argument("--finding", required=True, help="finding identifier (e.g. finding-01)")
+    p.add_argument("--dir", required=True, help="subdirectory relative to case dir containing report.md")
+    p.add_argument(
+        "--ack-attachments",
+        action="store_true",
+        help="confirm you manually inspected binary files such as screenshots/PDFs",
+    )
+    p.set_defaults(func=cmd_export)
     return parser
 
 

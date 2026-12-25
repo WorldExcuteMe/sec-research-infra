@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Antigravity Stop hook: V5 Anti-Satisficing Completion Gate (stdlib only).
+"""Antigravity Stop hook: V6 Anti-Satisficing Completion Gate (stdlib only).
 
 Blocks premature stopping ONLY when:
   1. terminationReason == "NO_TOOL_CALL"
   2. backlog/active-audit.json exists and has status == "in_progress"
   3. manifest.json has undispositioned PENDING slices OR ledger.json has
-     VULN candidates missing cold falsification or shadowing probe
+     candidates missing cold falsification (EV-pruned dropped_low_ev /
+     out_of_policy verdicts pass legally) or confirmed without shadowing probe
   4. forced continuation count < max_forced_continuations (default 8)
 
 Always exits 0 with valid strict protojson on stdout.
@@ -18,7 +19,7 @@ import pathlib
 import sys
 from typing import Any
 
-VALID_VERDICTS = {"confirmed", "falsified", "inconclusive"}
+VALID_VERDICTS = {"confirmed", "falsified", "inconclusive", "dropped_low_ev", "out_of_policy"}
 
 
 def emit(obj: dict[str, Any]) -> int:

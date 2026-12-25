@@ -1,0 +1,63 @@
+id: cs-process-start
+language: csharp
+severity: warning
+message: "Process.Start sink — verify executable path, argument escaping, and UseShellExecute=false."
+rule:
+  any:
+    - pattern: Process.Start($$$ARGS)
+    - pattern: new ProcessStartInfo($$$ARGS)
+---
+id: cs-unsafe-deser
+language: csharp
+severity: error
+message: "Unsafe .NET deserialization (BinaryFormatter / TypeNameHandling.All/Auto) — check untrusted input reachability."
+rule:
+  any:
+    - pattern: new BinaryFormatter($$$ARGS)
+    - pattern: TypeNameHandling.All
+    - pattern: TypeNameHandling.Auto
+    - pattern: TypeNameHandling.Objects
+    - pattern: new NetDataContractSerializer($$$ARGS)
+    - pattern: new LosFormatter($$$ARGS)
+---
+id: cs-zip-extract
+language: csharp
+severity: warning
+message: "ZipFile.ExtractToDirectory / entry extraction — verify canonical destination path containment against ZipSlip."
+rule:
+  any:
+    - pattern: ZipFile.ExtractToDirectory($$$ARGS)
+    - pattern: $ENTRY.ExtractToFile($$$ARGS)
+---
+id: cs-insecure-tls
+language: csharp
+severity: error
+message: "Custom TLS certificate validation callback — verify it does not unconditionally return true."
+rule:
+  kind: assignment_expression
+  regex: "(?:ServerCertificateCustomValidationCallback|ServerCertificateValidationCallback)\\s*[+]?="
+---
+id: cs-raw-sql
+language: csharp
+severity: warning
+message: "Raw SQL command built via string interpolation or concatenation — check for SQL injection."
+rule:
+  any:
+    - all:
+        - kind: object_creation_expression
+        - has:
+            field: type
+            regex: "(?:^|\\.)SqlCommand$"
+        - has:
+            field: arguments
+            kind: argument_list
+            any:
+              - has:
+                  kind: interpolated_string_expression
+                  stopBy: end
+              - has:
+                  kind: binary_expression
+                  stopBy: end
+    - pattern: $CTX.FromSqlRaw($$$ARGS)
+    - pattern: $CTX.ExecuteSqlRaw($$$ARGS)
+    - pattern: $CTX.ExecuteSqlRawAsync($$$ARGS)

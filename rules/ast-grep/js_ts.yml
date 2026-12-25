@@ -1,0 +1,93 @@
+id: js-exec-eval-function
+language: javascript
+severity: warning
+message: "Command execution or dynamic code evaluation sink (child_process/eval/new Function) — check untrusted input reachability."
+rule:
+  any:
+    - pattern: exec($$$ARGS)
+    - pattern: execSync($$$ARGS)
+    - pattern: spawn($$$ARGS)
+    - pattern: $CP.exec($$$ARGS)
+    - pattern: $CP.execSync($$$ARGS)
+    - pattern: $CP.execFile($$$ARGS)
+    - pattern: eval($$$ARGS)
+    - pattern: new Function($$$ARGS)
+---
+id: js-insecure-tls
+language: javascript
+severity: error
+message: "TLS verification disabled (rejectUnauthorized: false) — check for MITM or credential interception."
+rule:
+  kind: pair
+  regex: "rejectUnauthorized\\s*:\\s*false"
+---
+id: js-jwt-decode
+language: javascript
+severity: warning
+message: "jwt.decode() called without signature verification — ensure token is verified via jwt.verify() before trusting claims."
+rule:
+  any:
+    - pattern: jwt.decode($$$ARGS)
+    - pattern: $JWT.decode($$$ARGS)
+    - pattern: jwtDecode($$$ARGS)
+---
+id: js-object-assign-template
+language: javascript
+severity: info
+message: "Object.assign or dynamic template/HTML sink — check for prototype pollution, XSS, or SSTI."
+rule:
+  any:
+    - pattern: Object.assign($$$ARGS)
+    - pattern: $EL.innerHTML = $VAL
+    - pattern: $EL.outerHTML = $VAL
+    - pattern: document.write($$$ARGS)
+    - pattern: ejs.render($$$ARGS)
+    - pattern: handlebars.compile($$$ARGS)
+    - pattern: pug.render($$$ARGS)
+---
+id: ts-exec-eval-function
+language: typescript
+severity: warning
+message: "Command execution or dynamic code evaluation sink (child_process/eval/new Function) — check untrusted input reachability."
+rule:
+  any:
+    - pattern: exec($$$ARGS)
+    - pattern: execSync($$$ARGS)
+    - pattern: spawn($$$ARGS)
+    - pattern: $CP.exec($$$ARGS)
+    - pattern: $CP.execSync($$$ARGS)
+    - pattern: $CP.execFile($$$ARGS)
+    - pattern: eval($$$ARGS)
+    - pattern: new Function($$$ARGS)
+---
+id: ts-insecure-tls
+language: typescript
+severity: error
+message: "TLS verification disabled (rejectUnauthorized: false) — check for MITM or credential interception."
+rule:
+  kind: pair
+  regex: "rejectUnauthorized\\s*:\\s*false"
+---
+id: ts-jwt-decode
+language: typescript
+severity: warning
+message: "jwt.decode() called without signature verification — ensure token is verified via jwt.verify() before trusting claims."
+rule:
+  any:
+    - pattern: jwt.decode($$$ARGS)
+    - pattern: $JWT.decode($$$ARGS)
+    - pattern: jwtDecode($$$ARGS)
+---
+id: ts-object-assign-template
+language: typescript
+severity: info
+message: "Object.assign or dynamic template/HTML sink — check for prototype pollution, XSS, or SSTI."
+rule:
+  any:
+    - pattern: Object.assign($$$ARGS)
+    - pattern: $EL.innerHTML = $VAL
+    - pattern: $EL.outerHTML = $VAL
+    - pattern: document.write($$$ARGS)
+    - pattern: ejs.render($$$ARGS)
+    - pattern: handlebars.compile($$$ARGS)
+    - pattern: pug.render($$$ARGS)

@@ -1,9 +1,16 @@
-"""Lean V5 Dual-Track Anti-Satisficing Workflow for Antigravity run_workflow.
+"""LEGACY SINGLE-AGENT FALLBACK ONLY — DO NOT MIX WITH `/swarm`.
+
+WARNING: Lean V6 uses `/swarm` + `tools/ev_gate.py` (see `.agents/skills/deep-audit-v6/SKILL.md`).
+This script (`tools/audit_workflow.py`) is retained solely as a legacy `run_workflow`
+single-agent fallback and MUST NEVER be invoked alongside `/swarm` on the same case.
+
+---
+Lean V5 Dual-Track Anti-Satisficing Workflow for Antigravity run_workflow.
 
 Runs inside Antigravity's `run_workflow` Python runtime:
   run_workflow(
       ScriptPath="<workspace>/tools/audit_workflow.py",
-      Description="V5 deep audit on <slug>",
+      Description="Legacy V5 fallback audit on <slug>",
       Args={
           "case_dir": "verify/cases/<slug>",
           "batch_size": 3,

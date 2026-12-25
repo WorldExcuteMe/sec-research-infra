@@ -1,0 +1,86 @@
+id: py-subprocess-exec-eval
+language: python
+severity: warning
+message: "Subprocess/shell/dynamic execution sink — verify input sanitization, shell=False, and trust boundaries."
+rule:
+  any:
+    - pattern: subprocess.run($$$ARGS)
+    - pattern: subprocess.Popen($$$ARGS)
+    - pattern: subprocess.call($$$ARGS)
+    - pattern: subprocess.check_output($$$ARGS)
+    - pattern: subprocess.check_call($$$ARGS)
+    - pattern: os.system($$$ARGS)
+    - pattern: os.popen($$$ARGS)
+    - pattern: eval($$$ARGS)
+    - pattern: exec($$$ARGS)
+---
+id: py-unsafe-deser
+language: python
+severity: error
+message: "Unsafe deserialization sink (pickle/yaml.load) — check untrusted input reachability and Loader configuration."
+rule:
+  any:
+    - pattern: pickle.loads($$$ARGS)
+    - pattern: pickle.load($$$ARGS)
+    - pattern: _pickle.loads($$$ARGS)
+    - pattern: yaml.load($DATA)
+    - pattern: yaml.unsafe_load($$$ARGS)
+    - pattern: yaml.load($DATA, Loader=yaml.Loader)
+    - pattern: yaml.load($DATA, Loader=yaml.UnsafeLoader)
+    - pattern: yaml.load($DATA, Loader=yaml.FullLoader)
+---
+id: py-archive-extractall
+language: python
+severity: warning
+message: "Archive extraction (extractall) — verify ZipSlip/TarSlip path traversal and symlink target checks."
+rule:
+  any:
+    - pattern: $ARCHIVE.extractall($$$ARGS)
+    - pattern: $ARCHIVE.extract($$$ARGS)
+---
+id: py-raw-sql-format
+language: python
+severity: warning
+message: "SQL execute with formatted/interpolated string — check for SQL injection or missing parameterization."
+rule:
+  all:
+    - kind: call
+    - has:
+        field: function
+        regex: "\\.execute(?:many)?$"
+    - has:
+        field: arguments
+        any:
+          - has:
+              kind: string
+              has:
+                kind: interpolation
+          - has:
+              kind: binary_operator
+              regex: "(%|\\+)"
+          - has:
+              kind: call
+              has:
+                field: function
+                regex: "\\.format$"
+---
+id: py-insecure-tls
+language: python
+severity: error
+message: "TLS verification disabled (verify=False) — check for MITM or credential interception."
+rule:
+  kind: keyword_argument
+  regex: "verify\\s*=\\s*False"
+---
+id: py-template-eval
+language: python
+severity: warning
+message: "Dynamic template rendering sink (Jinja2/Mako/render_template_string) — check for SSTI and autoescape configuration."
+rule:
+  any:
+    - pattern: render_template_string($$$ARGS)
+    - pattern: jinja2.Template($$$ARGS)
+    - pattern: Template($$$ARGS).render($$$B)
+    - pattern: mako.template.Template($$$ARGS)
+    - pattern: Environment($$$ARGS).from_string($$$B)
+    - pattern: $ENV.from_string($$$ARGS)

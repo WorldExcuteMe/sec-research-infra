@@ -101,6 +101,44 @@ SEC_TITLE_RE = re.compile(
 )
 
 
+# Security policy parsing (SECURITY.md / SECURITY.txt / docs/security*.md)
+BOUNTY_URL_RE = re.compile(
+    r"https?://(?:www\.)?(?:bugcrowd\.com|hackerone\.com|intigriti\.com)/[A-Za-z0-9_./-]+",
+    re.IGNORECASE,
+)
+POLICY_OUT_SECTION_RE = re.compile(
+    r"(?:aren['’]t\s+interested|out[\s-]+of[\s-]+scope|not\s+(?:eligible|in\s+scope)|"
+    r"non[- ]qualifying|exclusions?|excluded\s+vulnerabilit|does\s+not\s+qualify)",
+    re.IGNORECASE,
+)
+POLICY_EXCLUSION_PATTERNS: dict[str, re.Pattern[str]] = {
+    "excludes_dos": re.compile(
+        r"\b(?:dos|ddos|denial[\s-]+of[\s-]+service|brute[\s-]?force|rate[\s-]?limit(?:ing)?)\b",
+        re.IGNORECASE,
+    ),
+    "excludes_text_injection": re.compile(
+        r"\b(?:text\s+injection|content\s+spoofing)\b",
+        re.IGNORECASE,
+    ),
+    "excludes_descriptive_errors": re.compile(
+        r"\b(?:descriptive\s+error|stack\s+trace|banner\s+(?:identification|grabbing)|version\s+disclosure)\b",
+        re.IGNORECASE,
+    ),
+    "excludes_best_practices": re.compile(
+        r"\b(?:missing\s+best\s+practice|http\s+security\s+headers|clickjacking|spf|dkim|dmarc|ssl/tls\s+config)\b",
+        re.IGNORECASE,
+    ),
+    "excludes_social_engineering": re.compile(
+        r"\b(?:social\s+engineering|phishing|vishing|smishing|physical\s+attack)\b",
+        re.IGNORECASE,
+    ),
+    "excludes_theoretical": re.compile(
+        r"\b(?:theoretical\s+vulnerabilit|can(?:'|no)t\s+demonstrate|without\s+(?:a\s+)?(?:poc|proof\s+of\s+concept))\b",
+        re.IGNORECASE,
+    ),
+}
+
+
 def parse_args() -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Deterministic Wave-0 slicer and 3-radar generator (stdlib only).")
     ap.add_argument("--case", required=True, help="Case slug under verify/cases/<slug>.")
@@ -110,9 +148,84 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--slice-max-loc", type=int, default=5000)
     ap.add_argument("--small-repo-threshold", type=int, default=25000)
     ap.add_argument("--skip-temp-check", action="store_true")
+    ap.add_argument("--skip-prescan", action="store_true", help="Skip automatic tools/prescan.py ast-grep + surface map pass.")
     ap.add_argument("--activate", action="store_true", help="Write backlog/active-audit.json to enable the Stop hook gate.")
     ap.add_argument("--max-forced", type=int, default=8, help="Safety cap for Stop hook forced continuations.")
     return ap.parse_args()
+
+
+def parse_security_policy(src: pathlib.Path) -> dict[str, Any]:
+    """Scan top-level, .github, .well-known, and docs for security policy files."""
+    candidates: list[pathlib.Path] = []
+    search_dirs = [src, src / ".github", src / ".well-known", src / "docs"]
+    for d in search_dirs:
+        if not d.is_dir():
+            continue
+        try:
+            entries = sorted(d.iterdir())
+        except OSError:
+            continue
+        for p in entries:
+            if not p.is_file():
+                continue
+            low = p.name.lower()
+            if d == src / "docs":
+                if low.startswith("security") and low.endswith((".md", ".txt", ".rst")):
+                    candidates.append(p)
+            else:
+                if low in {"security.md", "security.txt", "security.rst", "security"}:
+                    candidates.append(p)
+
+    # Deduplicate while preserving order
+    seen: set[pathlib.Path] = set()
+    ordered: list[pathlib.Path] = []
+    for p in candidates:
+        rp = p.resolve()
+        if rp not in seen:
+            seen.add(rp)
+            ordered.append(p)
+
+    policy: dict[str, Any] = {
+        "schema_version": "v6.0",
+        "checked_utc": utc_now(),
+        "sources": [],
+        "bounty_urls": [],
+        "excerpt": "",
+        "excludes_dos": False,
+        "excludes_text_injection": False,
+        "excludes_descriptive_errors": False,
+        "excludes_best_practices": False,
+        "excludes_social_engineering": False,
+        "excludes_theoretical": False,
+    }
+    if not ordered:
+        return policy
+
+    bounty_urls: list[str] = []
+    excerpts: list[str] = []
+    for p in ordered[:4]:
+        try:
+            text = p.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        rel = p.relative_to(src).as_posix()
+        policy["sources"].append(rel)
+        for m in BOUNTY_URL_RE.findall(text):
+            cleaned = m.rstrip(").,;]>'\"")
+            if cleaned not in bounty_urls:
+                bounty_urls.append(cleaned)
+
+        m_sec = POLICY_OUT_SECTION_RE.search(text)
+        excl_text = text[m_sec.start() :] if m_sec else text
+        for flag, rx in POLICY_EXCLUSION_PATTERNS.items():
+            if rx.search(excl_text):
+                policy[flag] = True
+
+        excerpts.append(f"--- {rel} ---\n{text.strip()[:900]}")
+
+    policy["bounty_urls"] = bounty_urls
+    policy["excerpt"] = "\n\n".join(excerpts)[:1800]
+    return policy
 
 
 def utc_now() -> str:
@@ -548,6 +661,10 @@ def main() -> int:
         }
     (audit_dir / "collision_exclusions.json").write_text(json.dumps(temp, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
+    # Phase 0A.5: Security policy parsing (SECURITY.md / SECURITY.txt / docs/security*.md)
+    policy = parse_security_policy(src)
+    (audit_dir / "scope_policy.json").write_text(json.dumps(policy, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
     # Phase 0B-0C: Compress & run 3 radars
     prod_files, test_files, skipped_files = scan_repo(src)
     total_loc = sum(f["loc"] for f in prod_files)
@@ -581,30 +698,66 @@ def main() -> int:
     radars_md = render_radars_md(prod_files, total_loc, mode, test_files, skipped_files)
     (audit_dir / "wave0_radars.md").write_text(radars_md, encoding="utf-8")
 
-    # Preserve completed slice entries when rerunning wave0_slice.py.
+    # Phase 0E: Deterministic 0-token pre-scan (ast-grep + surface map)
+    prescan_status = "skipped"
+    if not args.skip_prescan:
+        prescan_script = ROOT / "tools" / "prescan.py"
+        if prescan_script.is_file():
+            env = dict(os.environ)
+            local_bin = str(pathlib.Path.home() / ".local" / "bin")
+            if local_bin not in env.get("PATH", ""):
+                env["PATH"] = f"{local_bin}:{env.get('PATH', '')}"
+            try:
+                proc = subprocess.run(
+                    [sys.executable, str(prescan_script), "--src", str(src), "--out", str(audit_dir)],
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    timeout=240,
+                    check=False,
+                )
+                if proc.stdout.strip():
+                    print(proc.stdout.strip())
+                if proc.stderr.strip():
+                    print(proc.stderr.strip(), file=sys.stderr)
+                prescan_status = "ok" if proc.returncode == 0 else f"warn_rc_{proc.returncode}"
+            except Exception as exc:
+                print(f"[wave0] WARN: prescan failed ({type(exc).__name__}: {exc}); continuing.", file=sys.stderr)
+                prescan_status = "warn_error"
+        else:
+            print(f"[wave0] WARN: {prescan_script} missing; skipping prescan.", file=sys.stderr)
+            prescan_status = "skipped_missing"
+
+    # Preserve completed slice entries, candidates, and extra metadata when rerunning wave0_slice.py.
     ledger_path = audit_dir / "ledger.json"
+    old_ledger: dict[str, Any] = {}
     existing_slices: dict[str, Any] = {}
     existing_candidates: list[Any] = []
     if ledger_path.exists():
         try:
-            old = json.loads(ledger_path.read_text(encoding="utf-8"))
-            existing_slices = old.get("slices", {}) or {}
-            existing_candidates = old.get("candidates", []) or []
+            old_ledger = json.loads(ledger_path.read_text(encoding="utf-8"))
+            if isinstance(old_ledger, dict):
+                existing_slices = old_ledger.get("slices", {}) or {}
+                existing_candidates = old_ledger.get("candidates", []) or []
         except Exception:
-            pass
+            old_ledger = {}
     new_slices_map: dict[str, Any] = {}
     for s in slices:
         sid = s["slice_id"]
-        if sid in existing_slices and existing_slices[sid].get("status") == "DONE":
-            new_slices_map[sid] = existing_slices[sid]
+        prev = existing_slices.get(sid)
+        if isinstance(prev, dict) and (prev.get("status") == "DONE" or prev.get("items")):
+            new_slices_map[sid] = prev
         else:
             new_slices_map[sid] = {"status": "PENDING", "items": [], "model": None, "summary": ""}
-    ledger = {
-        "schema_version": "v5.0",
-        "updated_utc": utc_now(),
-        "slices": new_slices_map,
-        "candidates": existing_candidates,
-    }
+    # Retain any previously DONE slices even if re-slicing altered slice IDs.
+    for old_sid, old_entry in existing_slices.items():
+        if old_sid not in new_slices_map and isinstance(old_entry, dict) and old_entry.get("status") == "DONE":
+            new_slices_map[old_sid] = old_entry
+    ledger = {k: v for k, v in old_ledger.items() if k not in {"slices", "candidates", "updated_utc"}} if isinstance(old_ledger, dict) else {}
+    ledger.setdefault("schema_version", "v5.0")
+    ledger["updated_utc"] = utc_now()
+    ledger["slices"] = new_slices_map
+    ledger["candidates"] = existing_candidates
     ledger_path.write_text(json.dumps(ledger, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
     primitives_path = audit_dir / "primitives.jsonl"
@@ -647,7 +800,8 @@ def main() -> int:
     p1 = sum(1 for s in slices if s["priority"] == "P1")
     print(
         f"[wave0] case={args.case} | prod_loc={total_loc} | files={len(prod_files)} "
-        f"| mode={mode} | slices={len(slices)} (P0={p0}, P1={p1}) | temp={temp['temperature']}"
+        f"| mode={mode} | slices={len(slices)} (P0={p0}, P1={p1}) | temp={temp['temperature']} "
+        f"| policy_sources={len(policy['sources'])} | prescan={prescan_status}"
     )
     print(f"[wave0] wrote {audit_dir}")
     if args.activate:

@@ -1,0 +1,90 @@
+id: go-sql-sprintf
+language: go
+severity: warning
+message: "SQL statement built via fmt.Sprintf — check identifier quoting, parameterization, and tenant isolation."
+rule:
+  pattern: fmt.Sprintf($FMT, $$$ARGS)
+constraints:
+  FMT:
+    regex: "(?i)\\b(GRANT|REVOKE|SELECT|INSERT|UPDATE|DELETE)\\b"
+---
+id: go-set-controller-ref
+language: go
+severity: info
+message: "Controller reference or CreateOrUpdate call — verify ownership/adoption boundary and cross-namespace constraints."
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: "(?:^|\\.)(?:SetControllerReference|CreateOrUpdate)$"
+---
+id: go-singleflight-do
+language: go
+severity: warning
+message: "singleflight Do/DoChan call — verify cache key includes tenant, namespace, and credential/token identity."
+rule:
+  any:
+    - pattern: $G.Do($KEY, $FN)
+    - pattern: $G.DoChan($KEY, $FN)
+---
+id: go-namespaced-name-var
+language: go
+severity: info
+message: "types.NamespacedName literal — verify Namespace is bound to caller/CR namespace and cannot reference arbitrary namespaces."
+rule:
+  any:
+    - pattern: types.NamespacedName{$$$FIELDS}
+    - pattern: $PKG.NamespacedName{$$$FIELDS}
+---
+id: go-text-template-parse
+language: go
+severity: warning
+message: "Go template Parse or command execution sink — check untrusted template input, FuncMap exposure (e.g. Secret reads), and command args."
+rule:
+  any:
+    - pattern: template.New($$$A).Parse($$$B)
+    - pattern: template.New($$$A).Funcs($$$F).Parse($$$B)
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            regex: "^template\\.New\\([\\s\\S]*\\)\\.Parse$"
+    - pattern: template.Must($$$A)
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            regex: "^exec\\.Command(?:Context)?$"
+    - all:
+        - kind: call_expression
+        - has:
+            field: function
+            regex: "(?i)(?:tmpl|template|tpl)\\.Parse$"
+---
+id: go-insecure-tls
+language: go
+severity: error
+message: "TLS certificate verification disabled (InsecureSkipVerify: true) — confirm scope and check for MITM/trust bypass."
+rule:
+  kind: keyed_element
+  regex: "InsecureSkipVerify\\s*:\\s*true"
+---
+id: go-url-parse
+language: go
+severity: info
+message: "url.Parse call — check parser differentials, scheme/host allowlists, SSRF, and path/userinfo handling."
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: "^url\\.Parse(?:RequestURI)?$"
+---
+id: go-eventf
+language: go
+severity: info
+message: "Kubernetes Eventf emission — verify error strings or templated values cannot leak secrets or credentials into Events."
+rule:
+  kind: call_expression
+  has:
+    field: function
+    regex: "\\.Eventf$"

@@ -36,6 +36,8 @@ Do not trust defensive comments (`already validated`, `safe here`, `before`, `sk
 
 ## 4. Post-Hypothesis 4C16G/Docker Verification & Amplification
 Spend compute **only after** LLM reasoning forms a concrete hypothesis:
+- **Share build notes once**: before spawning parallel verification workers, run one minimal build/test pass in a single worktree and put the exact working command plus environment quirks (e.g., SDK version/flag overrides) in `audit/env_notes.md` or directly in worker briefs so workers do not repeat the same setup errors.
+- **3-strike loop stop**: if a verification worker hits the same build/environment error 3 consecutive times without progress, stop immediately and report the blocker to the coordinator (or mark `HOLD`/falsified) instead of churning turns.
 1. **Isolate & reproduce**: `python3 verify/tools/case.py worktree <slug> <id> --source repo`; run native unit/integration tests or direct restricted Docker containers:
    ```bash
    docker run --rm -p 127.0.0.1:<port>:<container_port> --memory=4g --cpus=2 <image>

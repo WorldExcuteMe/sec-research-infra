@@ -6,7 +6,6 @@
 #   bash tools/bootstrap_remote.sh --probe-only            # Probe only -> backlog/env-capabilities.json
 #   bash tools/bootstrap_remote.sh --stack go,rust,python  # Install requested stacks + probe
 #   bash tools/bootstrap_remote.sh --stack services,docker # Check Docker; install native services fallback
-#   bash tools/bootstrap_remote.sh --stack semgrep,codeql  # Install Semgrep and CodeQL CLI (amd64)
 #   bash tools/bootstrap_remote.sh --stack all             # Install all stacks + probe
 #
 # Output:
@@ -213,69 +212,11 @@ check_or_install_docker() {
   fi
 }
 
-install_semgrep() {
-  log "=== Stack: semgrep ==="
-  if has_cmd semgrep; then
-    log "semgrep already installed: $(semgrep --version 2>/dev/null | head -n1 || echo ok)"
-    return 0
-  fi
-  if has_cmd uv; then
-    uv tool install --quiet semgrep || true
-  elif has_cmd python3; then
-    python3 -m pip install --user -q semgrep || true
-  else
-    log "skip semgrep: neither uv nor python3 available"
-  fi
-}
-
-install_codeql() {
-  log "=== Stack: codeql ==="
-  if has_cmd codeql; then
-    log "codeql already installed: $(codeql --version 2>/dev/null | head -n1 || echo ok)"
-    return 0
-  fi
-  local a url tmp bin src_dir
-  a="$(arch_slug)"
-  if [[ "${a}" != "amd64" ]]; then
-    log "skip codeql: official codeql-linux64.zip requires amd64/x86_64 (detected ${a})"
-    return 0
-  fi
-  if ! has_cmd curl || ! has_cmd unzip; then
-    log "skip codeql: curl and unzip are required"
-    return 0
-  fi
-  url="$(curl -fsSL https://api.github.com/repos/github/codeql-cli-binaries/releases/latest \
-    | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next((a["browser_download_url"] for a in d.get("assets",[]) if a.get("name") == "codeql-linux64.zip"), ""))' 2>/dev/null || true)"
-  if [[ -z "${url}" ]]; then
-    log "skip codeql: could not resolve latest codeql-linux64.zip release URL"
-    return 0
-  fi
-  tmp="$(mktemp -d)"
-  log "downloading CodeQL CLI from ${url}..."
-  if curl -fsSL "${url}" -o "${tmp}/codeql-linux64.zip" && unzip -qo "${tmp}/codeql-linux64.zip" -d "${tmp}/out"; then
-    bin="$(find "${tmp}/out" -maxdepth 2 -type f -name 'codeql' | head -n1 || true)"
-    if [[ -n "${bin}" ]]; then
-      src_dir="$(dirname "${bin}")"
-      chmod 0755 "${bin}"
-      rm -rf "${HOME}/.local/codeql"
-      mkdir -p "${HOME}/.local"
-      mv "${src_dir}" "${HOME}/.local/codeql"
-      ln -sf "${HOME}/.local/codeql/codeql" "${LOCAL_BIN}/codeql"
-      log "installed codeql into ${HOME}/.local/codeql (symlinked ${LOCAL_BIN}/codeql)"
-    else
-      log "failed to locate codeql binary inside extracted archive"
-    fi
-  else
-    log "failed to download or extract codeql-linux64.zip"
-  fi
-  rm -rf "${tmp}"
-}
-
 if [[ "${PROBE_ONLY}" -eq 0 ]]; then
   install_base
   if [[ -n "${STACKS}" ]]; then
     if [[ "${STACKS}" == "all" ]]; then
-      STACKS="python,go,rust,node,java,cpp,services,docker,semgrep,codeql"
+      STACKS="python,go,rust,node,java,cpp,services,docker"
     fi
     IFS=',' read -r -a arr <<< "${STACKS}"
     for s in "${arr[@]}"; do
@@ -290,9 +231,7 @@ if [[ "${PROBE_ONLY}" -eq 0 ]]; then
         cpp|c++) install_cpp ;;
         services) install_services ;;
         docker) check_or_install_docker ;;
-        semgrep) install_semgrep ;;
-        codeql) install_codeql ;;
-        *) log "unknown stack: ${s} (valid: python,go,rust,node,java,cpp,services,docker,semgrep,codeql,all)" ;;
+        *) log "unknown stack: ${s} (valid: python,go,rust,node,java,cpp,services,docker,all)" ;;
       esac
     done
   fi
@@ -362,8 +301,6 @@ tools = {
     "node": probe_tool("node"),
     "java": probe_tool("java", ("-version",)),
     "clang": probe_tool("clang"),
-    "semgrep": probe_tool("semgrep", timeout=10),
-    "codeql": probe_tool("codeql", timeout=10),
     "postgres": probe_tool("postgres") if shutil.which("postgres") else probe_tool("psql"),
     "redis-server": probe_tool("redis-server"),
     "sqlite3": probe_tool("sqlite3", ("-version",)),

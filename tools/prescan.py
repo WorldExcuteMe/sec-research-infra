@@ -43,6 +43,16 @@ SKIP_DIRS = {
     "__tests__", "spec", "specs", "e2e", "benchmark", "benchmarks", "static", "assets",
 }
 
+TEST_DIR_SUFFIXES = (
+    ".tests", ".test", ".testsupport", ".testfixtures",
+    ".sampleloadtest", ".integrationtests", ".unittests",
+)
+
+
+def is_skip_dir_name(name: str) -> bool:
+    low = name.lower()
+    return low in SKIP_DIRS or low.endswith(TEST_DIR_SUFFIXES)
+
 CODE_EXTS = {
     ".go", ".py", ".java", ".kt", ".js", ".jsx", ".mjs", ".cjs",
     ".ts", ".tsx", ".cs", ".rs",
@@ -124,10 +134,10 @@ def utc_now() -> str:
 def is_excluded_rel(rel_posix: str) -> bool:
     low = rel_posix.lower()
     parts = low.split("/")
-    if any(p in SKIP_DIRS or (p.startswith(".") and p not in {".github"}) for p in parts[:-1]):
+    if any(is_skip_dir_name(p) or (p.startswith(".") and p not in {".github"}) for p in parts[:-1]):
         return True
     name = parts[-1]
-    if name.endswith(("_test.go", "_test.py", "_test.rs", "_spec.rb", "test.java", "tests.java", "tests.cs")):
+    if name.endswith(("_test.go", "_test.py", "_test.rs", "_spec.rb", "test.java", "tests.java", "tests.cs", "test.cs", "fixture.cs")):
         return True
     if name.startswith("test_") and name.endswith(".py"):
         return True
@@ -145,7 +155,7 @@ def collect_prod_files(src: pathlib.Path) -> tuple[list[tuple[pathlib.Path, str]
         rel_dir = pathlib.Path(root_dir).relative_to(src)
         dirnames[:] = sorted(
             d for d in dirnames
-            if d.lower() not in SKIP_DIRS and not d.startswith(".")
+            if not is_skip_dir_name(d) and not d.startswith(".")
         )
         for fn in sorted(filenames):
             fpath = pathlib.Path(root_dir) / fn

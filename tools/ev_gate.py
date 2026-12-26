@@ -143,6 +143,10 @@ def sev_display(norm: str) -> str:
     return norm.capitalize()
 
 
+def is_truthy_flag(val: Any) -> bool:
+    return val is True or (isinstance(val, str) and val.strip().lower() == "true")
+
+
 def parse_primary_location(loc: str) -> tuple[str, int | None]:
     if not loc:
         return "", None
@@ -267,7 +271,7 @@ def dedup_candidates(raw_cands: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "_primary_file": c["_primary_file"],
                 "_primary_line": c["_primary_line"],
                 "_tokens": set(c["_tokens"]),
-                "escalates_chain": bool(c.get("escalates_chain") or c.get("chain_member")),
+                "escalates_chain": is_truthy_flag(c.get("escalates_chain")) or is_truthy_flag(c.get("chain_member")),
             }
             clusters.append(cl)
         else:
@@ -279,7 +283,7 @@ def dedup_candidates(raw_cands: list[dict[str, Any]]) -> list[dict[str, Any]]:
             if SEV_RANK.get(c["_sev_norm"], 9) < SEV_RANK.get(matched["_sev_norm"], 9):
                 matched["_sev_norm"] = c["_sev_norm"]
                 matched["severity_guess"] = sev_display(c["_sev_norm"])
-            if c.get("escalates_chain") or c.get("chain_member"):
+            if is_truthy_flag(c.get("escalates_chain")) or is_truthy_flag(c.get("chain_member")):
                 matched["escalates_chain"] = True
             for field in ("location", "failure_class", "hypothesis", "shadowing_probe"):
                 val = str(c.get(field, "")).strip()
@@ -378,7 +382,7 @@ def apply_ev_gate(cands: list[dict[str, Any]], policy: dict[str, Any]) -> tuple[
             continue
 
         sev = norm_sev(c.get("verified_severity") or c.get("severity_guess"))
-        escalates = bool(c.get("escalates_chain"))
+        escalates = is_truthy_flag(c.get("escalates_chain"))
         blob = " ".join(
             str(c.get(k, ""))
             for k in ("title", "failure_class", "hypothesis", "ev_assessment")

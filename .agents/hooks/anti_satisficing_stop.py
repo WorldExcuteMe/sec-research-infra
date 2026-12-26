@@ -143,7 +143,7 @@ def main() -> int:
         parts.append(f"{len(unverified_vulns)} unverified candidate(s): {preview}{more}")
 
     reason = (
-        f"[V5 Anti-Satisficing Gate {count + 1}/{max_forced}] Active audit '{active.get('case', '')}' is incomplete: "
+        f"[V6 Anti-Satisficing Gate {count + 1}/{max_forced}] Active audit '{active.get('case', '')}' is incomplete: "
         + "; ".join(parts)
         + ". Continue auditing/verifying and update ledger.json (or set backlog/active-audit.json status to 'paused'/'completed' if intentionally stopping)."
     )

@@ -47,6 +47,15 @@ SKIP_DIRS = {
 }
 
 TEST_DIR_NAMES = {"test", "tests", "__tests__", "spec", "specs", "e2e", "it", "benchmark", "benchmarks"}
+TEST_DIR_SUFFIXES = (
+    ".tests", ".test", ".testsupport", ".testfixtures",
+    ".sampleloadtest", ".integrationtests", ".unittests",
+)
+
+
+def is_test_dir_name(name: str) -> bool:
+    low = name.lower()
+    return low in TEST_DIR_NAMES or low.endswith(TEST_DIR_SUFFIXES)
 
 CODE_EXTS = {
     ".py", ".go", ".rs", ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs",
@@ -339,10 +348,10 @@ def run_temp_check(repo: str) -> dict[str, Any]:
 def is_test_path(rel_posix: str) -> bool:
     low = rel_posix.lower()
     parts = low.split("/")
-    if any(p in TEST_DIR_NAMES for p in parts[:-1]):
+    if any(is_test_dir_name(p) for p in parts[:-1]):
         return True
     name = parts[-1]
-    if name.endswith(("_test.go", "_test.py", "_test.rs", "_spec.rb", "test.java", "tests.java", "tests.cs")):
+    if name.endswith(("_test.go", "_test.py", "_test.rs", "_spec.rb", "test.java", "tests.java", "tests.cs", "test.cs", "fixture.cs")):
         return True
     if name.startswith("test_") and name.endswith(".py"):
         return True
@@ -405,7 +414,7 @@ def scan_repo(src: pathlib.Path) -> tuple[list[dict[str, Any]], int, int]:
             dl = d.lower()
             if d.startswith(".") or dl in SKIP_DIRS:
                 continue
-            if dl in TEST_DIR_NAMES:
+            if is_test_dir_name(dl):
                 # Harvest test stems without walking huge fixtures blindly.
                 for _, _, tfiles in os.walk(pathlib.Path(root_dir) / d):
                     for tf in tfiles:

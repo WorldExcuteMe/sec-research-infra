@@ -193,10 +193,22 @@ def load_candidates(
                 repos: list[str] = []
                 if it.get("repo"):
                     repos.append(str(it["repo"]))
-                for r in it.get("repos") or it.get("code_assets") or []:
+                raw_refs: list[Any] = []
+                for field in ("repos", "code_assets", "in_scope"):
+                    vals = it.get(field)
+                    if isinstance(vals, (list, tuple)):
+                        raw_refs.extend(vals)
+                for r in raw_refs:
                     m = re.search(r"github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)", str(r))
                     if m:
-                        repos.append(m.group(1).removesuffix(".git"))
+                        slug = m.group(1).removesuffix(".git").rstrip(".")
+                        owner, name = slug.split("/", 1)
+                        if (
+                            name
+                            and owner.lower() not in {"orgs", "users", "topics", "sponsors", "settings", "marketplace"}
+                            and slug not in repos
+                        ):
+                            repos.append(slug)
                 for repo in repos:
                     key = repo.lower()
                     if key in by_repo:

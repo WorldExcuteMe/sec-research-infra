@@ -59,3 +59,31 @@ git -C verify/cases/<slug>/src/repo rev-parse HEAD
 - `notes.md`：想法、否定结果、失败堆栈、尚未解决的问题；
 - `runs/`：原始输出与命令记录，保留本地；
 - 报告只引用已验证的内容，不引用猜测；原始绝对路径不要进报告。
+
+## 本地执行面：Docker 与 WSL2（已授权本地隔离使用）
+
+在本机 Docker Desktop 与 WSL2 可用并已授权本地隔离使用。验证专用发行版为
+`Ubuntu-Verify`（官方 24.04 rootfs 非交互导入，root 用户，工具链用
+`verify/tools/setup-wsl-verify.sh` 一键装回：base/rust/runtime 三步）；
+需要真实服务、另一操作系统或宿主缺失的运行时时，可自由使用：官方镜像固定 digest（不要 `latest`）、WSL2 里按版本文件
+安装的 SDK，服务一律绑定 `127.0.0.1` 临时端口，镜像/版本/命令写入 `target.lock.json`。
+在 WSL 里跑脚本用 LF 脚本文件经 `verify/tools/wsl-exec.sh` 执行（见 `verify/tools/README.md`），
+避免 PowerShell 内联引号与 CRLF 问题。容器、WSL内副本与构建残留默认不清，
+完成后列出让用户决定。已知怪癖：本机 WSL VM 里同进程 loopback 自连接会被拒绝
+（与发行版无关，跨进程正常）——上游在进程内起 loopback 服务器的测试套件请放 Docker 里跑，
+自写 PoC 用独立进程的 stub 服务器。
+
+## Windows 沙箱下的子进程降级（通用）
+
+症状：经 shell 拉起的测试/构建子进程建不了工作区外目录（`%TEMP%`、`%LOCALAPPDATA%` 等）、
+测试宿主打不开父进程句柄、守护进程起不来——通常是路径与进程树双重限制，
+放宽 ACL、改 `TEMP`/`TMP`/`LOCALAPPDATA` 环境变量往往无效，不要在此死磕。按序降级：
+
+1. 临时根改到工作区内（如案例 `work/poc-tmp/`），PoC 默认即如此；
+2. 测试框架在进程内运行（避开 testhost/守护子进程，如用框架的程序化 API 直接执行用例）；
+3. 整条验证改到 WSL2 或 Docker 里执行，把日志拷回 `runs/` 并注明实际环境；
+4. 工具链缺口按仓库版本文件（`global.json`、`.tool-versions`、锁文件等）装用户级 SDK，
+   恢复依赖时带上代理环境变量；仓库根的包管理器配置（`NuGet.Config`、`.npmrc` 等）
+   若走私有源，拷到副本旁再还原。
+
+任一降级都要在报告局限里写清实际执行环境，不要拿降级后的结果冒充未测环境。

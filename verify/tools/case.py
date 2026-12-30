@@ -129,7 +129,10 @@ def cmd_new(args: argparse.Namespace) -> int:
         + "\n",
     )
     print(f"created {case.relative_to(ROOT)}")
-    print("next: fill notes.md, pin a source, write a falsifier in poc/, then run it")
+    print(
+        "next: run prior_art_check.py for public prior art, fill notes.md, "
+        "pin a source, write a falsifier in poc/, then run it"
+    )
     return 0
 
 

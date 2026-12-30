@@ -61,3 +61,56 @@ python3 verify/tools/case.py seal [--ack-attachments] <slug>
 然后使用 `--ack-attachments` 明确确认。通过后写 `report/SHA256SUMS.txt`、
 `<slug>.zip` 和 `<slug>.zip.sha256`（案例目录）。`runs/`、`src/`、`work/`、
 `notes.md` 永远不会被自动打进 zip。
+
+## prior_art_check.py
+
+```bash
+python3 verify/tools/prior_art_check.py <slug> \
+  --query unique_function_name \
+  --query UniqueClassName \
+  --query unique_file.cpp
+```
+
+复核前的公开先例检查（要求已安装并登录 `gh`）。对每个标识符默认生成带引号的 GitHub 精确查询
+（`--query 'raw:<GitHub 查询>'` 可传原始语法），经已登录的 `gh api
+search/code` 搜索 GitHub 全站，按仓库/路径归类为：
+
+- `writeup_candidate`：第三方仓库中看起来像审计报告、writeup、PoC 的路径
+  （markdown/HTML/文本、`Bug-Bounties`/`audit`/`findings`/`poc` 等目录）；
+- `other_source`：其他非 fork 仓库的源码命中，可能是下游集成或分析；
+- `target_repo` / `fork`：目标仓库自身和 fork（通常只是复制的源码）。
+
+输出默认写到案例的 `runs/public-prior-art-<UTC>/`：`summary.md` 供人工阅读，
+`results.json` 保存归类后的命中，`raw/query-NN.json` 保存 GitHub 原始响应。
+`--target-repo owner/repo` 未指定时从 `target.lock.json` 推导；可用
+`--queries-file` 批量提供关键词，`--per-page` 调整抓取数量。
+
+**限制：** GitHub code search 需要认证且有速率/索引范围限制；结果不是穷尽性
+检索。必须再查 issue/PR、CVE/GHSA、Vendor Tracker 与最新 release，并逐份
+阅读候选。工具只负责发现候选，不能自行判断是否同源重复，更不能把缺少命中
+当作新颖性的证明。
+
+## wsl-exec.sh
+
+```powershell
+wsl.exe bash /mnt/c/<repo>/verify/tools/wsl-exec.sh /mnt/c/<repo>/<script>.sh
+```
+
+在 WSL2 里执行一个脚本文件：先剥掉 CRLF 的 CR，避免 `$@`、引号等被 `\r` 污染；
+已设置的 `HTTP_PROXY` 等代理变量原样透传。脚本本身请用 LF 写好（用 `write` 工具新建即为 LF）。
+配合 `ENVIRONMENTS.md` 的沙箱降级顺序使用：整条验证改到 WSL 执行时，
+结果日志拷回案例 `runs/` 并注明环境。
+
+## setup-wsl-verify.sh
+
+验证专用 WSL 发行版 `Ubuntu-Verify` 的工具链一键安装（幂等，可反复跑）：
+
+```powershell
+# 首次导入（官方 rootfs 非交互导入，root 用户）:
+curl.exe -L -x http://127.0.0.1:7890 https://cloud-images.ubuntu.com/wsl/releases/24.04/current/ubuntu-noble-wsl-amd64-wsl.rootfs.tar.gz -o $env:TEMP\opencode\ubuntu-noble-wsl.tar.gz
+wsl --import Ubuntu-Verify $env:LOCALAPPDATA\WSL\Ubuntu-Verify $env:TEMP\opencode\ubuntu-noble-wsl.tar.gz --version 2
+# 装工具链（base=系统包, rust=rustup+rustfmt/clippy, runtime=Go+Node）:
+wsl.exe -d Ubuntu-Verify bash /mnt/c/<repo>/verify/tools/wsl-exec.sh /mnt/c/<repo>/verify/tools/setup-wsl-verify.sh all
+```
+
+代理自动探测（host 回环优先、网关 IP 兜底）；发行版被注销后重跑上面两步即可恢复。

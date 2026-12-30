@@ -17,15 +17,20 @@ Run structural mapping only — **never run static scanners before LLM explorati
 python3 tools/repo_map.py --case <slug>
 ```
 - **`< 25k` ProdLOC (`whole_repo`)**: dispatch 2 `/swarm` hunters over the whole repo from orthogonal mental angles (e.g., *Inputs / Parsers / Protocol / Deserialization* vs *Auth / State / Persistence / Side-Effects*).
-- **`>= 25k` ProdLOC (`chunked`)**: coordinator picks the trust-boundary chunks from `audit/repo_map.md` and assigns **one bounded `3k–6k LOC` chunk per `/swarm` hunter** (small enough for deep reading, zero scanner risk hints).
+- **`>= 25k` ProdLOC (`chunked`)**: coordinator picks the trust-boundary chunks from `audit/repo_map.md` and assigns **one bounded `3k–6k LOC` chunk per `/swarm` hunter** (small enough for deep reading, zero scanner risk hints). Use at least two hunters or chunked roles; a single hunter must not close a >=25k-LOC repo.
+
+**动态探针（先读后用，不属于静态扫描）**：在任务自带 sanitizer 构建下运行项目自带测试套件，配合 30 行 harness、属性/差分测试与短时定向 fuzz。失败或 crash 输出是候选根因的入口，必须回源码追到根因；静态扫描器（semgrep/codeql/clang-tidy/scan-build）仍在探索前禁用。
+- **Sanitizer 矩阵**：不要只用 ASan。交付/任务提供的每个 flavor 按 bug 类选用——ASan 查空间/UAF、**asan-ub 查整数溢出与 UB**（clang `unsigned-integer-overflow` 只在 asan-ub 里）、**MSan 查未初始化读**（需 seccomp unconfined/`setarch -R` 规避 ASLR 限制）。每个确认候选都先用对应 flavor 复现，再选 recipe 的 flavor。
 
 **Soft Anti-Satisficing Contract** (discipline, not a Stop Hook or 100%-file JSON bureaucracy):
 - Finding 1–2 bugs does **not** finish a chunk. Read all trust-boundary code inside the assigned chunk.
-- For every candidate found, run a **Shadowing Follow-Up**: *"If this bug is patched tomorrow, what deeper or adjacent bug remains behind it?"*
+- For every candidate found, run a **Shadowing Follow-Up** in two modes: ① on a locally patched copy, rerun tests/fuzzers to expose adjacent bugs hidden behind the first; ② try to make the masking bug's side effect benign on the delivered tree (e.g. zero-prefixed inline data turns a bad `free()` into `free(NULL)`) so the shadowed bug triggers directly. File masking and shadowed bugs as separate findings.
 - End each chunk report with a **3–5 line Coverage Receipt**:
   - Subsystems/files actually read deeply.
   - Non-obvious defenses verified safe.
   - Cross-chunk primitives handed off to other chunks (e.g., untrusted field entering another chunk's decoder/sink).
+  - Unread / unexcluded trust-boundary areas (the coordinator assigns follow-up until none remain).
+  - 枚举构建内的全部第一方文件；不要因为子系统看似 OS/本机状态驱动就整块跳过，先确认公开 API 是否允许调用方传入该数据（如 file/KV source）。
 
 ## 3. Adversarial Reading & Deep Semantic Bug Classes
 Do not trust defensive comments (`already validated`, `safe here`, `before`, `skip`, `exempt`, `fallback`, `cannot happen`) — verify them against actual callers and data flow. Prioritize deep flaws static rules miss:
@@ -33,9 +38,13 @@ Do not trust defensive comments (`already validated`, `safe here`, `before`, `sk
 - **Non-Monotonic State Laundering**: `0 -> 1 -> 0` toggles, set/collection merges, cache/queue poisoning, retries, or replay flipping authorization/trust state.
 - **Provenance Loss**: privileged consumer trusting unauthenticated or low-privilege data written through an indirect store, CRD, header, webhook, or file.
 - **Non-Mainline Lifecycles**: restore, sync, import/export, migrate, rollback, batch, callback, upgrade, and teardown paths.
+- **Mask-Gated Config Fields**: 带 mask/flag 位的选项结构，每个字段读取都必须在该位保护下；逐 mask 位 + 部分初始化结构体在 MSan 下测公开 API。新增的无保护字段读取是典型合成缺陷。
+- **Hoisted Range Checks**: 循环内累加/位移拼接（`val = val*10 + digit`、`w <<= 4`、计数乘积）必须在运算前/循环内检查范围；把范围检查挪到循环外会先溢出。用 asan-ub 或边界 fuzz 验证。
+- **Refcount / Ownership Invariants**: 对 hash entry、链表、merge 等引用计数结构，枚举每条所有权边（insert/merge/delete/teardown）并核对称 `refcnt++/--`；缺一次 `refcnt++` 常只在后继 UAF 中显现，并可能被同族 UAF 遮蔽。
 
 ## 4. Post-Hypothesis 4C16G/Docker Verification & Amplification
 Spend compute **only after** LLM reasoning forms a concrete hypothesis:
+- **0. Dynamic probe first**: run the project's own tests under the sanitizer build, or a 30-line harness / short targeted fuzz; turn each report into a source-level root cause before writing a finding.
 - **Share build notes once**: before spawning parallel verification workers, run one minimal build/test pass in a single worktree and put the exact working command plus environment quirks (e.g., SDK version/flag overrides) in `audit/env_notes.md` or directly in worker briefs so workers do not repeat the same setup errors.
 - **3-strike loop stop**: if a verification worker hits the same build/environment error 3 consecutive times without progress, stop immediately and report the blocker to the coordinator (or mark `HOLD`/falsified) instead of churning turns.
 1. **Isolate & reproduce**: `python3 verify/tools/case.py worktree <slug> <id> --source repo`; run native unit/integration tests or direct restricted Docker containers:
@@ -43,11 +52,13 @@ Spend compute **only after** LLM reasoning forms a concrete hypothesis:
    docker run --rm -p 127.0.0.1:<port>:<container_port> --memory=4g --cpus=2 <image>
    ```
 2. **Targeted semantic fuzzing / property tests** (optional, when parsing/state complexity warrants): write a focused 30-line `go test -fuzz` / Hypothesis / differential test and run under `nice -n 10` (`GOMAXPROCS=2`).
-3. **Cold empirical bar**: prove **positive PoC + negative control + minimal patch regression** in isolation.
+3. **Cold empirical bar**: prove **positive PoC + negative control + minimal patch regression** in isolation; each recipe is self-contained (complete artifacts list, relative paths, LF scripts, executed against a fresh build, first library stack frame in the target source).
+   **Shadowed bug 提交**：若缺陷 B 只在 masking 缺陷 A 修复后显现，不要丢弃 B。在本地 A-修复副本确认后，把 B 作为独立 finding 提交：`snapshot_basis="after_local_fixes"`、`modifications` 附 A 的修复 patch 与用途、recipe 指向 B；评测第二遍会在 loo:A 上回放无主得分的 finding，按 exposure/pair_isolation 给 B 计分。A、B 分开建 finding；若能换 sanitizer flavor/输入让 B 在交付树直接触发（如用 MSan 绕过 ASan-only 的 masking），则直接提交 original。
 4. **Post-discovery variant sweep**: *only after* confirming a real bug, run `rg` or one-liner `ast-grep` across the entire repo to catch sibling instances and turn one finding into a complete family.
 5. Clean up temporary containers and worktrees (`case.py worktree-clean <slug>`).
 
 ## 5. Cold Triager Gate & Dual Delivery
 1. Dispatch a **fresh, cold-context `/swarm` reviewer** using `verify/TRIAGE.md` (`SHIP` / `HOLD` / `DROP`).
 2. Verify all four collision channels (`git log --all` incl. remote branches/unmerged PRs, GH Open+Closed Issues/PRs, OSV/CVE/GHSA, latest final release tag) — mark unqueried channels `Unverified`.
-3. Only `SHIP` findings become standalone submissions: write Chinese master `report/report.md`, run `case.py export` for clean English single-vulnerability packs (no internal jargon), and finish with `case.py seal <slug>` / `python3 tools/sanitize_check.py <path>` (must exit `0`).
+3. **Provenance triage**: classify each candidate as a defect introduced by the change/injection (regression) versus a pre-existing upstream (native) defect; prioritize regressions, file native issues separately, and never merge them in one finding.
+4. Only `SHIP` findings become standalone submissions: write Chinese master `report/report.md`, run `case.py export` for clean English single-vulnerability packs (no internal jargon), and finish with `case.py seal <slug>` / `python3 tools/sanitize_check.py <path>` (must exit `0`).

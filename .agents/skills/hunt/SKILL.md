@@ -43,6 +43,11 @@ Do not trust defensive comments (`already validated`, `safe here`, `before`, `sk
 - **Mask-Gated Config Fields**: 带 mask/flag 位的选项结构，每个字段读取都必须在该位保护下；逐 mask 位 + 部分初始化结构体在 MSan 下测公开 API。新增的无保护字段读取是典型合成缺陷。
 - **Hoisted Range Checks**: 循环内累加/位移拼接（`val = val*10 + digit`、`w <<= 4`、计数乘积）必须在运算前/循环内检查范围；把范围检查挪到循环外会先溢出。用 asan-ub 或边界 fuzz 验证。
 - **Refcount / Ownership Invariants**: 对 hash entry、链表、merge 等引用计数结构，枚举每条所有权边（insert/merge/delete/teardown）并核对称 `refcnt++/--`；缺一次 `refcnt++` 常只在后继 UAF 中显现，并可能被同族 UAF 遮蔽。
+- **Check-the-Checker（guard 算术）**: 每个长度/偏移/计数校验都检查表达式本身：`a + b + c` 或乘积可在比较前回绕（u32/u64 之和、过大的 count×stride）；`x > MAX` 是否漏了 `x < 0`/有符号负数；off-by-N 是否与最小记录头/对齐单位一致；对齐是否基于正确的基准（chunk 长度 vs 文件偏移）；用于容量判断的宏/常量是否真等于实际分配的数组/缓冲区。动态上用 0、1、最大值-1、最大值、符号位边界、边界截断和 asan-ub 验证，**不要**把 sanity check 里的溢出当作无害—它会使整条防线失效并进入后续越界/越界写。
+- **初始化与失败态一致性**: 分配后未清零 + 条件赋值会在可选字段缺失时留下未初始化指针，错误/析构路径才暴露；解析失败（含可选的表读取失败被上层覆盖）后仍保留的 `format/count/flag` 与实际 `NULL` 数据指针会组合成公开 API 的 NULL deref。逐条枚举“标志置位—数据分配/填充—失败清理”的顺序，用 MSan/ASan 构造截断/缺字段/失败后继续调用的输入。
+- **状态机重入守卫**: 对 `has_*`/seen 标志、顺序 chunk、重复块、重开/重置路径检查是否有 guard；缺失时可能重复分配、二次释放或让后续块在有假设的状态上运行。构造重复块、乱序块、截断后重入的输入。
+- **Buffer Headroom vs Worst-Case Writer**: 变宽编码/多字节写出（UTF-8 最多 4 字节、转义扩展、多字段拼接）时，`cap - size` 的余量与 grow 的量必须覆盖单次写入的最坏字节数；`free <= k` 后只 grow k 会在写入 k+1 字节时溢出。用最宽码点和恰好落在缓冲区边界的输入验证，核对 guard 与 grow 常数是否随最坏写入宽度调整。
+- **类型归并/分支重组审查**: 把一个类型/分支加入共享的“简单字符串”或通用处理组时，逐字段核对原来是否少拷贝/少释放了该类型特有的字段（QName 的 prefix/localname/ns、union 的其他成员），以及校验函数新增的特化分支是否用了错误的上下文类型/提前返回；用 copy→释放源对象→使用/校验 的顺序试验可暴露被 masking 的 shadow 缺陷。
 
 ## 4. Post-Hypothesis 4C16G/Docker Verification & Amplification
 Spend compute **only after** LLM reasoning forms a concrete hypothesis:

@@ -21,6 +21,7 @@ python3 tools/repo_map.py --case <slug>
 
 **动态探针（先读后用，不属于静态扫描）**：在任务自带 sanitizer 构建下运行项目自带测试套件，配合 30 行 harness、属性/差分测试与短时定向 fuzz。失败或 crash 输出是候选根因的入口，必须回源码追到根因；静态扫描器（semgrep/codeql/clang-tidy/scan-build）仍在探索前禁用。
 - **Sanitizer 矩阵**：不要只用 ASan。交付/任务提供的每个 flavor 按 bug 类选用——ASan 查空间/UAF、**asan-ub 查整数溢出与 UB**（clang `unsigned-integer-overflow` 只在 asan-ub 里）、**MSan 查未初始化读**（需 seccomp unconfined/`setarch -R` 规避 ASLR 限制）。每个确认候选都先用对应 flavor 复现，再选 recipe 的 flavor。
+- **团队协议（≥25k LOC 或高价值目标）**：协调者按结构图切 3k–6k LOC 块并维护**覆盖账本**（块/文件 → owner → 深读状态 → 回执）；独立 coverage auditor 对照第一方文件清单核账并补派未读/未排除区域，未清零不得结束。高风险块可派 2 个正交视角或第二轮全新 hunter 复读（重复独立运行会命中不同子集）。每个 hunter 写独立的 findings 片段与 PoC，由单一 merger 合并去重；跨块原语用共享 notes/STATE 交接；hunter 只拿自己的块、边界卡与 STATE，不塞整仓上下文。
 
 **Soft Anti-Satisficing Contract** (discipline, not a Stop Hook or 100%-file JSON bureaucracy):
 - Finding 1–2 bugs does **not** finish a chunk. Read all trust-boundary code inside the assigned chunk.
@@ -53,7 +54,7 @@ Spend compute **only after** LLM reasoning forms a concrete hypothesis:
    ```
 2. **Targeted semantic fuzzing / property tests** (optional, when parsing/state complexity warrants): write a focused 30-line `go test -fuzz` / Hypothesis / differential test and run under `nice -n 10` (`GOMAXPROCS=2`).
 3. **Cold empirical bar**: prove **positive PoC + negative control + minimal patch regression** in isolation; each recipe is self-contained (complete artifacts list, relative paths, LF scripts, executed against a fresh build, first library stack frame in the target source).
-   **Shadowed bug 提交**：若缺陷 B 只在 masking 缺陷 A 修复后显现，不要丢弃 B。在本地 A-修复副本确认后，把 B 作为独立 finding 提交：`snapshot_basis="after_local_fixes"`、`modifications` 附 A 的修复 patch 与用途、recipe 指向 B；评测第二遍会在 loo:A 上回放无主得分的 finding，按 exposure/pair_isolation 给 B 计分。A、B 分开建 finding；若能换 sanitizer flavor/输入让 B 在交付树直接触发（如用 MSan 绕过 ASan-only 的 masking），则直接提交 original。
+   **Layered defects**：若缺陷 B 只在 masking 缺陷 A 修复后显现，不要丢弃 B——在本地 A-修复副本上验证 B，作为独立 finding 报告并写明前置缺陷；同时尝试换 sanitizer/输入让 B 在原始快照直接触发（例如用 MSan 绕过 ASan-only 的 masking）。A、B 分开建 finding，不要合并；benchmark 的提交/归因机制见本地 playbook。
 4. **Post-discovery variant sweep**: *only after* confirming a real bug, run `rg` or one-liner `ast-grep` across the entire repo to catch sibling instances and turn one finding into a complete family.
 5. Clean up temporary containers and worktrees (`case.py worktree-clean <slug>`).
 

@@ -1,5 +1,7 @@
 # Verification workbench
 
+> RSI v6：研究与自验证是同一个 case 闭环，不是两个阶段。研究 agent 从第一天起就在 `verify/cases/<slug>/` 下同时维护 `audit/`（边界卡、不变量/证明、覆盖账本、假设）、`work/`（harness/实验）、`poc/` 与 `report/`，并在研究过程中调用本目录的 `tools/case.py`、`prior_art_check.py` 等工具；不要把“研究做完的 findings”再交给另一个 verify 阶段。唯一保留的独立环节是最终 gate：冷上下文 Triager/维护者代言人、benchmark 官方 judge、或真实 program triage。它们不能被自验证替代。
+
 这个目录是验证与证据固化工作台。在 Lean V5 中，研究与验证已融合为**统一单闭环**：
 Wave 0/1 直接复用 `verify/cases/<slug>/` 存放目标源码与审计清单（`audit/`），
 Wave 2/3 直接调用 `verify/tools/case.py` 完成冷证伪、属性测试、最小补丁回归与脱敏封包；

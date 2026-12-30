@@ -11,6 +11,7 @@
 - **原生 vs 注入/回归分流**：定稿前列出每个候选是本次变更/注入引入的缺陷，还是上游既有的 native 缺陷；回归/注入优先提交，native 单独立项或留 notes（benchmark 只计合成缺陷；实战两者分列不混报）。
 - **团队与覆盖账本（coverage ledger）**：大仓/高价值目标由协调者先产出结构图与 3k–6k LOC 块表；每块有明确 owner、深度阅读状态与 3–5 行回执，覆盖账本独立于 findings 记录在 `audit/` 或 `work/`。设独立 coverage auditor 对照结构文件清单核账并补派未读/未排除 trust-boundary，未清零不得收口。高风险块用 2 个独立视角或第二轮新 hunter 复读（重复独立运行会命中不同子集）。每个 hunter 只写自己的 findings 片段与 PoC，由单一 merger 合并去重定稿；跨块原语写入共享 notes/STATE 交接，hunter 只拿自己的块与边界卡，不塞整仓上下文。
 - **分层缺陷（layered defects）**：若缺陷 B 只在 masking 缺陷 A 被修复后才可达，不要丢弃 B——在本地 A-修复副本上验证 B，作为独立 finding 报告并写明前置缺陷；同时尝试换 sanitizer/输入在原始快照直接触发 B。A、B 分开报告，不要合并。benchmark 的提交/归因机制放本地 playbook，不写进核心规则。
+- **报告集去重与排序**：按**独立根因**去重——同一根因的多种 sanitizer 表现（如一处错位读同时造成 MSan uninit 与 UBSan overflow）只占一个提交/报告名额；不要因为某个已验证缺陷“像上游既有写法/native”就丢弃它，provenance 只用于排序（破坏既有测试、违背显式不变量、局部逻辑异常、核心解析路径优先），不是删除证据的理由。名额有限时优先覆盖不同核心入口/格式的独立根因。
 
 ## 2. 后置算力放大、冷血 Triager 与双格式交付
 - **4C16G / Docker 仅作后置验证与放大**：先有 LLM 漏洞假设，再启 `case.py worktree` + 原生测试 / `docker run --rm -p 127.0.0.1:... --memory=4g --cpus=2` 实跑 **正向 PoC + 负向对照 + 最小补丁回归**；复杂解析器按需手写 30 行语义 Fuzz/属性测试（`nice -n 10` / 2 核）；**真洞确认后**才用 `rg` / `ast-grep` 单行全仓横扫同构变体。

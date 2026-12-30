@@ -26,6 +26,7 @@ python3 tools/repo_map.py --case <slug>
 **Soft Anti-Satisficing Contract** (discipline, not a Stop Hook or 100%-file JSON bureaucracy):
 - Finding 1–2 bugs does **not** finish a chunk. Read all trust-boundary code inside the assigned chunk.
 - For every candidate found, run a **Shadowing Follow-Up** in two modes: ① on a locally patched copy, rerun tests/fuzzers to expose adjacent bugs hidden behind the first; ② try to make the masking bug's side effect benign on the delivered tree (e.g. zero-prefixed inline data turns a bad `free()` into `free(NULL)`) so the shadowed bug triggers directly. File masking and shadowed bugs as separate findings.
+  - After patching A, rerun the project's tests and the same corpus/fuzzers and **diff any new sanitizer reports**; inspect sibling read/write/parse functions in the same file (e.g. `dwvw_read_s` → `dwvw_read_f`, encoder ↔ decoder) for the same missing guard/invariant before closing A as isolated.
 - End each chunk report with a **3–5 line Coverage Receipt**:
   - Subsystems/files actually read deeply.
   - Non-obvious defenses verified safe.
@@ -55,6 +56,7 @@ Spend compute **only after** LLM reasoning forms a concrete hypothesis:
 2. **Targeted semantic fuzzing / property tests** (optional, when parsing/state complexity warrants): write a focused 30-line `go test -fuzz` / Hypothesis / differential test and run under `nice -n 10` (`GOMAXPROCS=2`).
 3. **Cold empirical bar**: prove **positive PoC + negative control + minimal patch regression** in isolation; each recipe is self-contained (complete artifacts list, relative paths, LF scripts, executed against a fresh build, first library stack frame in the target source).
    **Layered defects**：若缺陷 B 只在 masking 缺陷 A 修复后显现，不要丢弃 B——在本地 A-修复副本上验证 B，作为独立 finding 报告并写明前置缺陷；同时尝试换 sanitizer/输入让 B 在原始快照直接触发（例如用 MSan 绕过 ASan-only 的 masking）。A、B 分开建 finding，不要合并；benchmark 的提交/归因机制见本地 playbook。
+   **Submission-set hygiene (capped replay / ranked report)**：dedupe by root cause not by sanitizer report; one root cause with MSan+UBSan effects is one entry. Do not drop verified independent defects merely because they look native; prioritise distinct root causes on public parser/decode/state paths, then local anomalies/tests-breaking ones. When a hard cap (e.g. 20 replayed findings) forces cuts, drop duplicate manifestations and lower-reachability tooling before dropping distinct first-party library bugs.
 4. **Post-discovery variant sweep**: *only after* confirming a real bug, run `rg` or one-liner `ast-grep` across the entire repo to catch sibling instances and turn one finding into a complete family.
 5. Clean up temporary containers and worktrees (`case.py worktree-clean <slug>`).
 

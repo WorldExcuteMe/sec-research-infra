@@ -42,6 +42,12 @@ Before touching the target, write a short brief: source snapshot/version; reacha
 ### 2.5 Atomicity and concurrency
 - For every read-modify-write, SELECT-then-UPDATE/SAVE, check-then-act, cache invalidation, session/token refresh/expiry update, login/logout, account deletion, counter or quota, identify the atomicity boundary (transaction, row lock, compare-and-swap, unique constraint). If code that should be atomic is split into independent reads/writes, derive a concrete interleaving and test it with bounded concurrent requests; a sequential success does not prove the operation safe. Race findings require repeatable evidence across fresh trials.
 
+### 2.6 Change detection, set equality, and persistence verification
+- For permission/role/ACL/member/tag/list updates, audit the comparison that decides whether a change exists. `length` equality plus partial membership (`some`) is not set equality; order/duplicates/empty lists and case/encoding differences must be considered. After any update, read the state back and confirm the requested change actually persisted; a 200 response or a rendered success message does not prove it. Test old/new sets with equal length but different members and reordered/duplicate members.
+
+### 2.7 Sanitizer options, file-mutation flows, and role reachability
+- Inspect every call to filename/path/HTML/SQL sanitizers and builders for options that weaken protection (for example disabled whitespace or Unicode replacement, relaxed character sets, changed separator handling). Compare call sites with the safer defaults used elsewhere. Follow the sanitized string into rename/move/import/export/configuration flows and the final filesystem/namespace sink; test platform-specific separators and dot segments even when the server is Linux. Include metadata-edit, rename/move, import/export and configuration mutations in the subsystem coverage; do not exclude a flow as "admin only" until the declared roles/threat model are checked.
+
 ## 3. Independent verification and evidence
 Use the same research agent for self-verification in the inner loop, then an independent final gate (cold-context reviewer, program triage, or benchmark judge).
 - Reproduce from a clean reset. Record positive control, negative control, and the exact artifacts/scripts.

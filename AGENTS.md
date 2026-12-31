@@ -10,6 +10,7 @@
 - **公开先例检索（复核外部报告或锁定候选前）**：用 `python3 verify/tools/prior_art_check.py <slug> --query <唯一函数名/类名>` 搜 GitHub 全站的第三方审计作品集、writeup 与公开 PoC；逐份读候选，在 `notes.md` 记链接、日期、机制差异、作者自述的 triage/重复状态与证据强度。它只查公开 GitHub 代码，不能替代 issue/PR、CVE/GHSA、Vendor Tracker 与最新 Release 核对。
 - **授权范围、影响与证据优先**：确认问题在交付/当前版本且授权范围内可复现，并证明对真实资产的影响；区分本次变更引入的回归与上游既有缺陷只用于优先级/修复归属，不因 provenance 删除已证实证据。benchmark 的合成缺陷计分、提交上限等机制只写在本地 playbook，不进核心规则。
 - **团队与覆盖账本（coverage ledger）**：大仓/高价值目标由协调者先产出结构图与 3k–6k LOC 块表；每块有明确 owner、深度阅读状态与 3–5 行回执，覆盖账本独立于 findings 记录在 `audit/` 或 `work/`。设独立 coverage auditor 对照结构文件清单核账并补派未读/未排除 trust-boundary，未清零不得收口。高风险块用 2 个独立视角或第二轮新 hunter 复读（重复独立运行会命中不同子集）。每个 hunter 只写自己的 findings 片段与 PoC，由单一 merger 合并去重定稿；跨块原语写入共享 notes/STATE 交接，hunter 只拿自己的块与边界卡，不塞整仓上下文。
+- **轻量运行账本与 proof queue（v12）**：大仓/长难、多个 reader 并行或验证成本高时，用 `python3 tools/proof_queue.py init/check <run_dir>` 维护 `run.json`，并在同一 run_dir 放一份共享 `recon_pack.md`：init 后先填一次目标绑定、入口/角色/信任边界/子系统地图，所有 reader 先读它再读源码；reader 只写自己的 family fragment/PoC 与 notes，root 维护候选队列与状态。候选必须写清“一个可控输入 → 一个危险操作 → 一个上下文 + 最小 proof”；同一 task signature 必须合并或区分上下文/防御。`check` 为 fail-closed：family 未 assessed/excluded、候选 queued/testing/blocked、缺 evidence/artifact 或重复签名都不能算 clean；工具/harness 失败只能是 incomplete/unassessed，不得记为 rejected/clean。小任务可不用；不引入守护进程/数据库/重型编排。详见 `verify/PROOF_QUEUE.md`。
 - **分层缺陷（layered defects）**：若缺陷 B 只在 masking 缺陷 A 被修复后才可达，不要丢弃 B——在本地 A-修复副本上验证 B，作为独立 finding 报告并写明前置缺陷；同时尝试换 sanitizer/输入在原始快照直接触发 B。A、B 分开报告，不要合并。benchmark 的提交/归因机制放本地 playbook，不写进核心规则。
 - **报告集去重与排序**：按**独立根因**去重——同一根因的多种 sanitizer/oracle 表现（如一处错位读同时造成 MSan uninit 与 UBSan overflow）合并为一条；按影响、可达性/攻击者数据路径、证据强度和是否违背显式不变量排序。不要因为某个已验证缺陷“像上游既有写法”就丢弃它，provenance 只用于优先级与修复归属，不是删除证据的理由。提交上限与排序细则由本地 playbook 定义。
 - **验证式算术与失败态卫生**：边界/长度检查本身也是攻击面——先查 guard 表达式里的和/积在比较前是否已溢出、有符号负数/宽度转换、off-by-N 与记录大小/对齐基准是否一致、常量宏是否真等于目标数组容量；不要因“看起来像上游写法”忽略一个会让 guard 失效的溢出。失败路径与部分初始化同样要查：结构体未清零的字段、失败后仍保留的 flag/count 与 NULL 指针、可重复/乱序 chunk 缺少 seen 状态；用 MSan/ASan 对缺字段、截断、重复块和失败后继续调用公开 API 做定向探针。
@@ -40,4 +41,5 @@
 | `python3 tools/repo_map.py --case <slug>` | 纯结构盲测绘、`SECURITY.md` 提炼与有界区块切分 |
 | `python3 verify/tools/case.py` | `new`/`pin --full`/`worktree`/`worktree-clean`/`run`/`export`/`seal` |
 | `python3 tools/sanitize_check.py <path>` | 提交前确定性脱敏门禁（支持 `.zip` 透扫） |
+| `python3 tools/proof_queue.py init/check <run_dir>` | 轻量 run ledger：目标绑定、family 覆盖、task-formation proof queue 与 fail-closed 门禁（见 `verify/PROOF_QUEUE.md`） |
 | `python3 verify/tools/prior_art_check.py <slug> --query <term>` | 复核前 GitHub 全站公开先例检索；工件写入 `runs/public-prior-art-*/` |

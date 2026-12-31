@@ -52,6 +52,9 @@ Before touching the target, write a short brief: source snapshot/version; reacha
 ### 2.8 Policy predicates and owner fallbacks
 - Read the complete authorization predicate, including optional object/owner arguments, fallback branches, and OR/AND composition. A role/rank threshold plus an owner check may pass for a low-privilege caller when the caller supplies an object id; compare call sites that pass an empty argument with those that pass an attacker-controlled identifier. Test every operand, optional argument, and fallback branch from the lowest declared role, and verify the action's preconditions against the server's actual persisted state rather than the response alone.
 
+### 2.9 Run ledger, task formation, and fail-closed gates
+- For multi-reader or large-scope audits, write **one shared** `recon_pack.md` before dispatching readers and keep a small `run.json` proof queue (`python3 tools/proof_queue.py init/check <run_dir>`, spec in `verify/PROOF_QUEUE.md`). Readers reuse the pack and write only their family fragments; the coordinator records each candidate as **one controlled input -> one dangerous operation -> one context** with one minimum observable proof. Duplicate task signatures must be merged or distinguished by context/defense. Only queued candidates with a concrete proof spend execution/judge time; unassessed families, partial coverage, blocked candidates, missing evidence/artifacts, and invalid queues are **incomplete**, never clean. Infrastructure/tool failures are unassessed, not rejected.
+
 ## 3. Independent verification and evidence
 Use the same research agent for self-verification in the inner loop, then an independent final gate (cold-context reviewer, program triage, or benchmark judge).
 - Reproduce from a clean reset. Record positive control, negative control, and the exact artifacts/scripts.

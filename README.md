@@ -17,9 +17,11 @@
 │   ├── radar_targets.json           # 活跃赏金目标仓配置（支持 per_repo）
 │   ├── fresh_commit_radar.py        # 新鲜提交雷达与精简 diff 直出
 │   ├── repo_map.py                  # 纯结构盲测绘 + SECURITY.md 提炼 + 有界区块切分
+│   ├── proof_queue.py               # 轻量 run ledger/proof queue：目标绑定、family 覆盖、fail-closed 门禁
 │   └── sanitize_check.py            # 提交前确定性脱敏门禁（支持 .zip 透扫）
 ├── verify/
 │   ├── TRIAGE.md                    # 冷上下文「冷血 Triager」四问卡（SHIP/HOLD/DROP）
+│   ├── PROOF_QUEUE.md              # 轻量 run ledger、共享 recon pack、task-formation 与 fail-closed 门禁
 │   ├── INTAKE.md / REPORT.md / README.md / ENVIRONMENTS.md
 │   ├── tools/case.py                # new / pin --full / worktree / worktree-clean / run / export / seal
 │   └── cases/                       # 本地案例、源码、audit/、submissions/ 与报告（gitignored）
@@ -53,6 +55,14 @@ python3 verify/tools/case.py pin <slug> https://github.com/<owner>/<repo> <commi
 python3 tools/repo_map.py --case <slug>
 ```
 随后按 `.agents/skills/hunt/SKILL.md` 先写 3 行威胁模型边界卡，再由 `/swarm` 按有界区块（`3k–6k LOC`）自由深挖；**禁止**前置静态扫描器。
+
+大仓/多 reader/验证成本高时，先建立一份共享上下文与最小候选账本（单文件、无守护进程、无数据库）：
+```bash
+python3 tools/proof_queue.py init runs/<run_id> --target <name> --families auth_state,render
+# 填一次 runs/<run_id>/recon_pack.md；reader 复用，不各自重扫；root 维护 run.json 候选
+python3 tools/proof_queue.py check runs/<run_id>
+```
+`check` 是 fail-closed 门禁：family 未关闭、候选 queued/testing/blocked、缺证据/重复 task signature 或无效队列都不会被当成 clean。完整契约见 [verify/PROOF_QUEUE.md](verify/PROOF_QUEUE.md)。单 agent 小任务可不建账本。
 
 ### 4. 后置实证、冷血 Triager 与封包
 ```bash

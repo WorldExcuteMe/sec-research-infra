@@ -121,6 +121,8 @@ Wave 2/3 直接调用 `verify/tools/case.py` 完成冷证伪、属性测试、�
 所有工作放在 `verify/cases/<slug>/`（已 gitignore）。不要复用旧的
 `runs/` 记录作模板；那些是重框架时代的产物。
 
+多 reader、大仓或需要分段恢复时，在 case 的 `work/run/` 或任意 run_dir 下建立轻量 run ledger + 共享 recon pack：`python3 tools/proof_queue.py init <run_dir> --target ... --families ...`，填一次 `recon_pack.md`，用 `python3 tools/proof_queue.py check <run_dir>` 做 fail-closed 收口；契约与状态语义见 [PROOF_QUEUE.md](PROOF_QUEUE.md)。单 agent 小 case 可不用。
+
 ```text
 verify/cases/<slug>/
 ├── claim.md          # 原样的候选报告/交接单

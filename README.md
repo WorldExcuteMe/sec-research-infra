@@ -64,6 +64,8 @@ python3 tools/proof_queue.py check runs/<run_id>
 ```
 `check` 是 fail-closed 门禁：family 未关闭、候选 queued/testing/blocked、缺证据/重复 task signature 或无效队列都不会被当成 clean。完整契约见 [verify/PROOF_QUEUE.md](verify/PROOF_QUEUE.md)。单 agent 小任务可不建账本。
 
+首轮 reader 保持独立；首轮收口前做 15–20 分钟 peer reconciliation（互查假阳性/重复/反例/漏覆盖，写 reconciliation 文件、不改对方文件）。reader 因上下文/配额/时间中断时，用共享 run 状态（run.json + recon_pack.md + notes）启动 fresh reader 断点交接；部署缺 worker 等导致无法 live 确认的候选记为 unresolved（阻止升级、不静默丢弃）。
+
 ### 4. 后置实证、冷血 Triager 与封包
 ```bash
 # 仅在形成具体假设后隔离验证

@@ -78,6 +78,13 @@ python3 tools/proof_queue.py check runs/<run_id> --json --require-clean
 ```
 `artifact`/`fragment` 路径相对 run_dir；若放在别处可用绝对路径。示例中的 `<placeholder>` 位置需换成真实值。
 
+## Peer reconciliation 与断点交接
+- 首轮独立：family reader 互不读对方 fragment/notes，只共享 recon_pack 与 run.json。
+- 首轮结束后限时 15–20 分钟互审：读对方 fragment/report（必要时查源码），检查假阳性、角色前提、重复/遮蔽、反例、漏覆盖；写 `findings/reconciliation-<family>.md`，不改对方文件与 final.json。root 合并/裁决，并在 run notes 记录 reconciliation 改变了什么。
+- 共享任务板可能只允许一个 owner；双方都需留痕时，owner 更新看板，双方写 reconciliation 文件即可。
+- reader 因上下文/配额/时间中断时：用 fresh reader 从 run.json + recon_pack + 旧 notes/scripts 断点交接（已核实事实、死路、未决候选、下一步验证）；不要重放旧聊天，也不要覆盖原文件。
+- 部署缺 worker/队列/前端导致 live 验证不可达时，候选标为 unresolved 并写清阻塞与最接近的单元/源码证明；不要靠断言升级，也不要静默丢弃。
+
 ## Reader brief（最小模板）
 ```text
 你是 <run_id> 的 <family> reader。先读 <run_dir>/recon_pack.md、<WS>/environment.md、AGENTS.md、hunt/web-audit skill；只负责 <family scope>。

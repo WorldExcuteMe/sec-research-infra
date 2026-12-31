@@ -25,6 +25,7 @@ python3 tools/repo_map.py --case <slug>
 - **Sanitizer 矩阵**：不要只用 ASan。交付/任务提供的每个 flavor 按 bug 类选用——ASan 查空间/UAF、**asan-ub 查整数溢出与 UB**（clang `unsigned-integer-overflow` 只在 asan-ub 里）、**MSan 查未初始化读**（需 seccomp unconfined/`setarch -R` 规避 ASLR 限制）。每个确认候选都先用对应 flavor 复现，再选 recipe 的 flavor。
 - **团队协议（≥25k LOC 或高价值目标）**：协调者按结构图切 3k–6k LOC 块并维护**覆盖账本**（块/文件 → owner → 深读状态 → 回执）；独立 coverage auditor 对照第一方文件清单核账并补派未读/未排除区域，未清零不得结束。高风险块可派 2 个正交视角或第二轮全新 hunter 复读（重复独立运行会命中不同子集）。每个 hunter 写独立的 findings 片段与 PoC，由单一 merger 合并去重；跨块原语用共享 notes/STATE 交接；hunter 只拿自己的块、边界卡与 STATE，不塞整仓上下文。
 - **共享上下文与候选队列（v12）**：多 reader/大仓开工前，协调者先产出**一份**共享 `recon_pack.md`（目标绑定、入口、角色、信任边界、子系统/覆盖块、未决问题），所有 reader 先读它再读源码，只追加核实事实，不各自重复测绘；候选写入轻量 run ledger（`tools/proof_queue.py`，规范见 `verify/PROOF_QUEUE.md`）。一个候选必须能写清“一个可控输入 → 一个危险操作 → 一个上下文 + 最小 proof”；说不清的留作 notes，不进入昂贵的验证队列。相同 task signature 先合并或区分上下文/防御。
+- **独立首轮 + 同行复核（v14）**：family reader 首轮互不读对方 fragment/notes；首轮结束后限时 15–20 分钟互审（假阳性、角色前提、重复/遮蔽、反例、漏覆盖），写 `reconciliation-<family>.md`、不改对方文件。reader 因上下文/配额中断时，用 fresh reader 按共享 run.json/recon_pack/旧 notes 断点交接。leader 先读结构化状态与 gate 结果，不吞原始长日志；部署缺 worker/前端时把候选记为 unresolved 并写明阻塞与最接近证明。
 
 **Soft Anti-Satisficing Contract** (discipline, not a Stop Hook or 100%-file JSON bureaucracy):
 - Finding 1–2 bugs does **not** finish a chunk. Read all trust-boundary code inside the assigned chunk.

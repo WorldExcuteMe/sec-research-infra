@@ -1,4 +1,4 @@
-# 轻量 Proof Queue / Run Ledger（Lean v12）
+# 轻量 Proof Queue / Run Ledger
 
 用最小文件把“候选 → 逐条验证 → 干净/有洞判定”做成**可恢复、fail-closed** 的流程。只有一个纯标准库脚本 + 两个文件/运行目录，不引入数据库、Temporal、服务或新依赖。
 

@@ -1,24 +1,25 @@
-# Cynical Triager Card (Cold-Context Pre-Submission Gate)
+# Cold Verifier Gate (预提交)
 
-Run this card in a **fresh, cold-context `/swarm` reviewer** that did **not** participate in hunting the bug.
-Give the reviewer ONLY: (1) the candidate draft, (2) the relevant source excerpts, and (3) the hunt's 3-line Threat-Model Boundary Card.
+只由**未参与挖掘**的独立 reviewer 执行；探索者不加载本文件。输入仅：候选草稿（按 claim 拆分）、必要源码/配置片段、边界卡、前置条件、PoC/日志/观察者证据、目标范围。默认站在“关闭为 N/A / 重复 / 水洞”的立场。
 
-Assume the vendor triager wants to close the report as **Not Applicable** or **Duplicate**. Answer all four checks honestly:
+## 六项检查
+1. **逐条原子证伪**：拆出 `main_claim` 与所有 `secondary_claim`/链式影响。每条都必须有独立实测或可观测证据；未验证、失败、靠假设的连带声索**删除**后再评分，禁止搭便车。
+2. **前提与严重性校准**：列出全部非默认前提（特殊配置、角色/权限、管理员动作、用户交互、上游放行、特定部署、第三方前提等）。按真实可达路径给等级/CVSS 与理由；条件性场景另给上限，不得用最坏组合冒充默认分；与同仓/同类公开历史公告的气候比较，明显虚高必须重评降级。
+3. **真实影响（So-What）**：攻击者比合法基线多获得什么能力/数据/边界穿越？具体受害者与受保护资产/状态是什么？若只是管理员本有权限、设计内行为、缺少护栏的 hardening 建议、或无法说明现实影响，降级或 DROP。
+4. **端到端证据**：干净/隔离环境下的正向 PoC + 负向对照 + 可独立复核的记录（命令、输出、日志/状态 diff/观察者）。Web/服务端必须有外部可观察效应；自报 2xx、本地写入、静态推导不算。最小补丁/回归测试有则验证，无则标缺口；缺证据 → HOLD。测试不得依赖未声明的高权通道或源码/数据库篡改（隔离 harness 除外）。
+5. **新颖性与血缘**：本地全量历史（浅克隆必须标 `Unverified`）、上游 open+closed issues/PR、公开 advisory/CVE/GHSA、最新 release/HEAD；可行时查 fork、下游与 vendored 仓库的同符号检索。未查通道必须标 `Unverified`，不得写 Clean；命中同血缘先例时，要么证明新增可达路径并主动披露，要么 HOLD/DROP。
+6. **水洞与反噪音**：未复现/复现率 0 的竞态或利用、TODO/纯静态、纯理论、明确被上游驳回或文档免责、无可用性影响的弱 DoS、仅在管理员/Enterprise/MITM/假设第三方前提下成立且目标范围不容许的项，不得作为普通赏金提交；可作为有明确前提的私有披露候选。成熟项目里只追热点补丁边角、缺默认路径影响的，降级或 HOLD。
 
-1. **Threat-Model So-What Test**
-   - What real privilege, data, or security boundary does the attacker gain *beyond* what they already legitimately possess?
-   - Fail immediately if a privileged role already has equivalent capability by design (e.g., arbitrary script execution / cluster admin / intended config power) or if impact relies on unverified speculation.
-2. **Explicit Defense / Vendor Precedent Test**
-   - Which explicit security check, guard, isolation boundary, or documented invariant in the codebase is bypassed? Or which prior vendor CVE/advisory establishes the same class as in-scope?
-   - Fail or downgrade if this is pure missing hardening / defense-in-depth / explicitly excluded in `SECURITY.md`.
-3. **Novelty & Collision Test (Anti-Duplicate)**
-   - Could default Semgrep/CodeQL rules flag this pattern in seconds? If yes, verify it is genuinely non-trivial or deeply chained before shipping.
-   - Check all four channels: `git log --all` (incl. remote branches / unmerged PRs), GitHub Open+Closed Issues/PRs, OSV/CVE/GHSA, and the latest final release tag. Mark any unqueried channel `Unverified`.
-4. **End-to-End Empirical Proof Test**
-   - Was a real positive PoC **and** a negative control executed locally in an isolated environment (`127.0.0.1`, unit test, or Docker container) demonstrating actual vendor risk with zero hand-waving?
+## 输出格式（简短）
+- 逐 gate：PASS / FAIL / UNVERIFIED + 1–2 行证据
+- Claims：保留/删除的每条 claim 及理由
+- Preconditions：清单 + 默认/条件性
+- Severity：等级/CVSS + 校准理由
+- Lineage：各通道结果（Unverified 明确列出）
+- Verdict：
 
-## Verdict
-
-- **`SHIP`**: All 4 checks pass with concrete impact and clean novelty — export standalone English submission pack.
-- **`HOLD`**: Plausible real risk, but missing proof, stronger chain, or an unverified collision channel — fix the gap first.
-- **`DROP`**: Fails Threat-Model, Explicit Defense, or Novelty/Collision — discard silently; protect researcher signal and do not submit water bugs.
+## 裁决
+- **BOUNTY_SHIP**：默认/常见部署可达、低权起点、资产直击、证据完整、血缘干净 → 出赏金提交包
+- **CNA_PRIVATE_SHIP**：条件性 Medium/High 或受限场景；已删除未实证连带、主动披露前提与先例 → 只作私有披露/CNA 候选
+- **HOLD**：缺关键证据、前提不明或血缘/新颖性未查清 → 补证或降级，不提交
+- **DROP**：水洞/NA/重复/不可复现/设计内 → 关闭，保留 notes 供学习

@@ -1,0 +1,57 @@
+# Sanitized general attention priors.
+# Derived from historical security reports and local audit records after removing
+# all project/product/organization names, identifiers, URLs, paths and code symbols.
+# These are optional open-ended lenses, not rules, scoring targets, or stop-lists.
+version: 1
+provenance: "Sanitized synthesis of 106 historical reports plus local audit notes; see heuristics/README.md"
+usage:
+  max_per_audit: 3
+  free_reasoning_floor: 0.7
+  promotion: "Keep a prior only when it recurs across unrelated repositories and language stacks; never promote from a single case."
+  demotion: "Rewrite or remove a prior after repeated large-repo audits in which it produced no useful lead."
+priors:
+  - id: sibling-guard-consistency
+    group: authorization
+    question: "同一受保护资源或状态的所有入口、同构实现、协议、模式、新旧分支与复制路径，是否执行同一套校验与审批？修好一处后，哪些兄弟入口仍保留旧行为？"
+  - id: checked-object-vs-used-object
+    group: authorization
+    question: "做授权或状态判断时看到的主体、对象、字段、归属、类型与当前状态，是否就是最终被读、写、返回或产生副作用的同一者？请求体或别名能否改写被授权的作用域、主键或所有权？"
+  - id: delegated-privilege-and-dominance
+    group: authorization
+    question: "较低角色、委托角色、服务身份或人类身份能否修改更高权限对象、授予超过自身的权限，或在两种身份应当取交集时只按其中一方放行？"
+  - id: auth-context-binding
+    group: authorization
+    question: "令牌、步骤凭证、会话、注册凭证和派生凭据是否绑定主体、租户、来源、目标与已完成的认证阶段？它们能否在其他上下文、后续阶段、回退路径或恢复流程中被复用、补发或跳过？"
+  - id: state-change-atomicity-and-invalidation
+    group: state
+    question: "成员、角色、策略、对象或凭据发生变化时，所有派生状态、缓存、索引、会话与令牌是否在同一原子边界内更新或失效？撤销或删除之后，旧快照、残留副本或并发重算能否让访问重新生效？"
+  - id: fail-open-and-missing-fields
+    group: state
+    question: "在异常、超时、字段缺失、空值、未知动作、功能未启用、许可失效或兼容模式中，路径是失败关闭还是继续、跳过或默认允许？失败或部分写入后是否回滚，旧状态或旧配置是否仍然生效？"
+  - id: side-effect-before-validation
+    group: state
+    question: "写入、删除、外部调用、凭据读取或对象关联是否发生在全部校验完成之前，且外层报错、截断或后续失败不会撤销它？重试、重放、乱序或恢复后，前一阶段的副作用是否仍改变最终状态？"
+  - id: representation-differential
+    group: parsing
+    question: "校验者与实际使用数据的组件是否以不同方式解析、规范化或编码同一值（大小写、Unicode、URL/主机、分隔符、点段、内容类型、协议字段）？解码或归一化是否发生在检查之后？"
+  - id: dangerous-grammar-boundary
+    group: parsing
+    question: "不可信内容进入命令、查询、模板、配置、驱动参数、表达式或脚本等可解释结构时，是作为纯数据被约束，还是其语法/属性能够改变行为？限制是最小能力白名单，还是只排除了若干已知危险字符或字段？"
+  - id: path-and-root-containment
+    group: filesystem
+    question: "外部提供的路径、归档条目、名称或导出位置，在解析符号链接、上级引用与目标组件后，是否仍被证明位于预期根内并通过受限根句柄操作？前缀/字符串判断是否会被规范化、备用路径或竞争窗口绕过？"
+  - id: secret-egress-and-aux-channels
+    group: data
+    question: "凭据或受保护数据在主接口拒绝后，是否仍能经重定向、代理或证书降级、错误/诊断、日志/指标、模板、通知、导出、缓存、未初始化内存或其他辅助输出离开受保护范围？保护是否只覆盖主路径？"
+  - id: trust-anchor-and-supply-chain
+    group: trust
+    question: "签名、证书、身份提供方、策略来源、更新通道、依赖清单与外部服务响应是否被验证并绑定到当前目标与新鲜状态？较低信任的调用方或配置入口能否替换信任根、留下宽松状态，或在失败后继续信任旧值？"
+  - id: shared-global-state
+    group: lifecycle
+    question: "单个请求、租户、进程或节点能否改动进程级单例、共享缓存、全局注册表、共享目录、事件循环或其他租户可见的状态，从而影响并发或后续请求？隔离是否覆盖共享状态的初始化、错误锁定与重置？"
+  - id: resource-budget-and-amplification
+    group: lifecycle
+    question: "长度、递归、展开、重放、连接寿命、缓存与持久化图是否有明确的预算与释放路径？小输入是否能经放大、重复引用或常驻状态造成真实的可用性/资源影响（仅在可观察影响成立时报告）？"
+  - id: design-contract-and-prior-art
+    group: context
+    question: "在宣布问题前，是否核对了安全模型、文档、测试、公开先例、不完整修复与重复状态？若行为属于设计承诺或已有公开记录，是否仍存在新增能力或不同信任边界，而不仅是重复标签或加固建议？"

@@ -1,6 +1,6 @@
 ---
 name: web-audit
-description: Web/API source-first audit with outcome verification: roles, authorization, CSRF, state, uploads, rendering, SSRF and races; independent observer evidence and clean-state PoCs. Use with hunt for web applications and services.
+description: Web/API source-first audit with outcome verification. Covers roles, authorization, CSRF, state, uploads, rendering, SSRF and races, with independent observer evidence and clean-state PoCs. Use with hunt for web applications and services.
 ---
 # Web Audit (Source-First, Outcome-Verified)
 

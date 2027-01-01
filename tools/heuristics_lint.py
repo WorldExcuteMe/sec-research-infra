@@ -34,6 +34,10 @@ FORBIDDEN = [
 ]
 
 HEURISTIC_FILES = ["heuristics/attention_priors.yaml", "heuristics/README.md"]
+SKILL_FILES = [
+    ".agents/skills/hunt/SKILL.md",
+    ".agents/skills/web-audit/SKILL.md",
+]
 
 
 def size_checks() -> list[str]:
@@ -65,6 +69,44 @@ def forbidden_checks() -> list[str]:
                 found = True
                 failures.append(f"{rel}: {label} leaked: {match.group(0)[:80]}")
         print(("leak check ok  " if not found else "leak check FAIL") + f"  {rel}")
+    return failures
+
+
+def skill_frontmatter_checks() -> list[str]:
+    """Skill frontmatter must parse as YAML; a plain scalar with ': ' breaks it."""
+    failures: list[str] = []
+    for rel in SKILL_FILES:
+        path = ROOT / rel
+        if not path.is_file():
+            failures.append(f"missing {rel}")
+            continue
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if not lines or lines[0].strip() != "---":
+            failures.append(f"{rel}: missing opening frontmatter delimiter")
+            continue
+        try:
+            end = lines.index("---", 1)
+        except ValueError:
+            failures.append(f"{rel}: missing closing frontmatter delimiter")
+            continue
+        fields: dict[str, str] = {}
+        for offset, line in enumerate(lines[1:end], start=2):
+            m = re.match(r"^([A-Za-z0-9_-]+):\s*(.*)$", line)
+            if not m:
+                continue
+            key, value = m.group(1), m.group(2).strip()
+            fields[key] = value
+            if value and not value.startswith(("'", '"', "|", ">")) and ": " in value:
+                failures.append(
+                    f"{rel}:{offset}: plain YAML scalar contains ': '; quote it or rephrase"
+                )
+        expected_name = Path(rel).parent.name
+        for key in ("name", "description"):
+            if not fields.get(key):
+                failures.append(f"{rel}: frontmatter missing {key}")
+        if fields.get("name", "").strip("'\"") != expected_name:
+            failures.append(f"{rel}: frontmatter name must equal {expected_name}")
+        print(f"frontmatter ok  {rel}")
     return failures
 
 
@@ -115,6 +157,7 @@ def main() -> int:
     failures: list[str] = []
     failures += size_checks()
     failures += forbidden_checks()
+    failures += skill_frontmatter_checks()
     _, pf = parse_priors()
     failures += pf
     if failures:

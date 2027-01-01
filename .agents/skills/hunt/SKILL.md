@@ -1,6 +1,6 @@
 ---
 name: hunt
-description: Lean source-first security hunting for large codebases: map, split trust-boundary blocks, multi-reader proof queue, shadowing follow-up, independent evidence, peer reconciliation and handoff. Use for source-available targets and general security research.
+description: Lean source-first security hunting for large codebases. Map structure, split trust-boundary blocks, run a multi-reader proof queue, follow shadows, verify independently, reconcile peers and hand off. Use for source-available targets and general security research.
 ---
 # Lean Security Hunting
 

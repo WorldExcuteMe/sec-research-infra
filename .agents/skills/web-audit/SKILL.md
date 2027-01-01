@@ -10,6 +10,7 @@ Use with `hunt` for web apps, APIs and services. This skill adds web-specific su
 - Derive accounts, credentials, headers and allowed actions from the task's declared interface/environment; never assume auth from prose. Record attacker role, victim role and protected assets in the boundary card.
 - Source first: routers/middleware → authn/session/CSRF → authorization/ownership/tenancy → handler/service → state/storage/cache → renderer/template/client. Cover custom authentication, token, invitation, billing, upload, import/export, plugin and background job paths.
 - Web-specific trust boundaries: object IDs and tenant/workspace scopes; mass assignment and hidden fields; role/team/group membership; state machines and approval flows; cache/session/token invalidation; URL fetch/redirect/proxy; parsers, archive extraction and file paths; template engines, markdown/HTML sanitizers and client rendering; notification/email/webhook renderers; API serializers and error formatters.
+- Shared live instance: give each reader/experiment a unique object prefix and never delete another reader's objects; one owner coordinates resets. After a reset verify every required service (app may be healthy while worker/queue failed to start).
 
 ## Candidate lenses (optional, not a checklist)
 - Does an authorization check bind the same object/tenant/role that the protected operation will actually use? Compare list/detail/update/delete/import/export paths and UI vs API.
@@ -26,4 +27,5 @@ Use with `hunt` for web apps, APIs and services. This skill adds web-specific su
 - Use an independent observer, before/after state diff, server-side log/record, victim-session response or actual browser execution. Probe positive and negative controls, repeat on a clean reset, and confirm collateral/integrity (unrelated data/services unchanged).
 - Do not create the effect through source/DB/config edits or a privileged channel. Use only declared roles and normal/attack APIs. Clean up test objects and report leftovers.
 - If a live effect cannot be verified on the given deployment (missing worker/queue/frontend/reachability), record the exact blocker and the closest code/unit proof; keep it unresolved rather than upgrading or silently discarding it.
+- Final PoCs must run from a fresh reset using only task env vars/markers and documented seed credentials, not preexisting objects. Derive attacker-controlled names and payloads from markers/numbers; publish the exact command, artifacts and expected effect.
 - Final independent verification and verdict follow `verify/TRIAGE.md`. Do not self-approve a bounty/private submission.
